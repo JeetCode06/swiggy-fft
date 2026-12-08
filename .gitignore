@@ -1,0 +1,5 @@
+node_modules/
+.swiggy-auth.json
+data/
+*.log
+.env

@@ -1,0 +1,345 @@
+// Deterministic group constraint solver.
+//
+// Hard constraints (never violated): each person's budget and dietary rule.
+// Soft preferences (may be compromised, and are reported): cuisine, cravings, specific dishes.
+//
+// The solver is deliberately NOT an LLM. Prices and constraints must be exact, so the model is
+// used only to parse free text into these structures and to explain the result (server/ai.js).
+
+import { TAX_RATE, dietAllows, norm, fmtRupees, DIETS } from './model.js';
+
+const PREF_WEIGHT = { want: 4, cuisine: 2, craving: 1.5 };
+const withTax = (x) => x * (1 + TAX_RATE);
+
+/** Turn a person's soft preferences into a list the solver can score. */
+export function prefList(person) {
+  const prefs = [];
+  if (person.cuisines?.length) {
+    prefs.push({ kind: 'cuisine', label: person.cuisines.join(' / '), values: person.cuisines });
+  }
+  for (const c of person.cravings || []) prefs.push({ kind: 'craving', label: c, values: [c] });
+  for (const w of person.wants || []) prefs.push({ kind: 'want', label: w, values: [w] });
+  return prefs;
+}
+
+function wantMatches(want, item, venue) {
+  const nw = norm(want);
+  if (!nw) return false;
+  if (norm(venue.name).includes(nw)) return true;
+  if (item) {
+    const hay = norm([item.name, item.cuisine, ...(item.tags || [])].join(' '));
+    if (hay.includes(nw)) return true;
+    const tokens = nw.split(' ').filter((t) => t.length > 2);
+    if (tokens.length && tokens.every((t) => hay.includes(t))) return true;
+  }
+  return false;
+}
+
+function prefSatisfied(pref, items, venue, estimated) {
+  if (pref.kind === 'cuisine') {
+    if (estimated) return (venue.cuisines || []).some((c) => pref.values.includes(c));
+    return items.some((i) => pref.values.includes(i.cuisine));
+  }
+  if (pref.kind === 'craving') {
+    if (estimated) return false; // cannot be known without a menu
+    return items.some((i) => (i.tags || []).includes(pref.values[0]));
+  }
+  // want
+  if (estimated) return wantMatches(pref.values[0], null, venue);
+  return items.some((i) => wantMatches(pref.values[0], i, venue)) || wantMatches(pref.values[0], null, venue);
+}
+
+function scoreMeal(prefs, items, venue, estimated) {
+  let score = 0;
+  const satisfied = [];
+  const missed = [];
+  for (const p of prefs) {
+    if (prefSatisfied(p, items, venue, estimated)) {
+      score += PREF_WEIGHT[p.kind];
+      satisfied.push(p);
+    } else {
+      missed.push(p);
+    }
+  }
+  return { score, satisfied, missed };
+}
+
+/** Best individual meal for one person at one venue, or an infeasible reason. */
+export function bestMealForPerson(person, venue) {
+  const prefs = prefList(person);
+  const budget = Number(person.budget);
+
+  // Venue without structured menu data (live Dineout gives venue-level data only).
+  if (!venue.menu || venue.menu.length === 0) {
+    const est = venue.estimatedPerHead;
+    if (!est) return { feasible: false, reason: 'No menu or price data available for this venue' };
+    const cost = withTax(est);
+    if (cost > budget) {
+      return {
+        feasible: false,
+        reason: `Typical spend is about ${fmtRupees(cost)} per head (from cost for two), over ${fmtRupees(budget)}`,
+      };
+    }
+    const items = [{ name: 'Typical meal (estimated from cost for two)', price: est, estimated: true }];
+    const { satisfied, missed } = scoreMeal(prefs, items, venue, true);
+    return {
+      feasible: true,
+      meal: { items, subtotal: est, cost, estimated: true },
+      satisfied,
+      missed,
+      dietUnverified: person.diet && person.diet !== 'nonveg',
+    };
+  }
+
+  const allowed = venue.menu.filter((i) => dietAllows(person.diet, i) && !i.soldOut);
+  const anchors = allowed.filter((i) => i.isMeal);
+  const sides = allowed.filter((i) => ['bread', 'side', 'starter'].includes(i.category));
+  const extras = allowed.filter((i) => ['drink', 'dessert'].includes(i.category));
+
+  if (anchors.length === 0) {
+    const label = DIETS[person.diet] || 'matching';
+    return { feasible: false, reason: `No ${label.toLowerCase()} main course on the menu` };
+  }
+  const cheapest = Math.min(...anchors.map((a) => withTax(a.price)));
+  if (cheapest > budget) {
+    return {
+      feasible: false,
+      reason: `Cheapest ${(DIETS[person.diet] || '').toLowerCase()} main is ${fmtRupees(cheapest)} with tax, over ${fmtRupees(budget)}`.replace('  ', ' '),
+    };
+  }
+
+  let best = null;
+  const candidates = [];
+  for (const a of anchors) {
+    for (const s of [null, ...sides]) {
+      for (const e of [null, ...extras]) {
+        const items = [a, s, e].filter(Boolean);
+        const subtotal = items.reduce((t, i) => t + i.price, 0);
+        const cost = withTax(subtotal);
+        if (cost > budget) continue;
+        const { score, satisfied, missed } = scoreMeal(prefs, items, venue, false);
+        // Tie-break: prefer spending a bit less, and prefer fuller meals slightly.
+        const tie = -(cost / budget) * 0.1 + items.length * 0.02;
+        const total = score + tie;
+        const cand = { total, score, items, subtotal, cost, satisfied, missed };
+        candidates.push(cand);
+        if (!best || total > best.total) best = cand;
+      }
+    }
+  }
+  return {
+    feasible: true,
+    meal: { items: best.items, subtotal: best.subtotal, cost: best.cost, estimated: false },
+    satisfied: best.satisfied,
+    missed: best.missed,
+    best,
+    candidates,
+  };
+}
+
+/**
+ * Offer nudge: if the group has enough guests but the estimated spend is just under the offer's
+ * minimum, look for upgrades that (a) stay inside each person's own budget, (b) lose no stated
+ * preference, and (c) together reach the minimum. Applied only if the threshold is reached.
+ */
+function nudgeToOffer(people, perPerson, cands, offer) {
+  if (!offer || people.length < offer.minGuests) return { applied: false };
+  const current = perPerson.reduce((t, x) => t + x.meal.subtotal, 0);
+  if (current >= (offer.minSpend || 0)) return { applied: false };
+  const plan = [];
+  let total = current;
+  const order = [...perPerson].sort((a, b) => b.headroom - a.headroom);
+  for (const pp of order) {
+    const list = cands.get(pp.personId) || [];
+    const base = pp.satisfied.length;
+    const upgrades = list
+      .filter((c) => c.satisfied.length >= base && c.subtotal > pp.meal.subtotal)
+      .sort((a, b) => b.subtotal - a.subtotal);
+    if (!upgrades.length) continue;
+    plan.push({ pp, to: upgrades[0] });
+    total += upgrades[0].subtotal - pp.meal.subtotal;
+    if (total >= offer.minSpend) break;
+  }
+  if (total < offer.minSpend) return { applied: false };
+  const added = [];
+  for (const { pp, to } of plan) {
+    const before = pp.meal.items.map((i) => i.name);
+    pp.meal = { items: to.items, subtotal: to.subtotal, cost: to.cost, estimated: false };
+    pp.cost = to.cost;
+    pp.headroom = pp.budget - to.cost;
+    pp.satisfied = to.satisfied;
+    pp.missed = to.missed;
+    const extra = to.items.map((i) => i.name).filter((n) => !before.includes(n));
+    added.push({ name: pp.name, added: extra });
+  }
+  return { applied: true, added, total };
+}
+
+/** Evaluate the venue's group offer against this group. */
+export function evaluateOffer(offer, guests, estSubtotal) {
+  if (!offer) return null;
+  const needGuests = Math.max(0, offer.minGuests - guests);
+  const needSpend = Math.max(0, (offer.minSpend || 0) - estSubtotal);
+  const eligible = needGuests === 0 && needSpend === 0;
+  return {
+    label: offer.label,
+    percent: offer.percent,
+    minGuests: offer.minGuests,
+    minSpend: offer.minSpend || 0,
+    eligible,
+    needGuests,
+    needSpend: Math.round(needSpend),
+    estReward: eligible ? Math.round((estSubtotal * offer.percent) / 100) : 0,
+  };
+}
+
+/** Score one venue for the whole group. */
+export function evaluateVenue(people, venue) {
+  const perPerson = [];
+  const blockers = [];
+  const cands = new Map();
+  for (const p of people) {
+    const r = bestMealForPerson(p, venue);
+    if (!r.feasible) {
+      blockers.push({ personId: p.id, name: p.name, reason: r.reason });
+      continue;
+    }
+    const total = r.satisfied.length + r.missed.length;
+    const sat = total === 0 ? 1 : r.satisfied.length / total;
+    if (r.candidates) cands.set(p.id, r.candidates);
+    perPerson.push({
+      personId: p.id,
+      name: p.name,
+      budget: Number(p.budget),
+      meal: r.meal,
+      cost: r.meal.cost,
+      headroom: Number(p.budget) - r.meal.cost,
+      satisfied: r.satisfied,
+      missed: r.missed,
+      sat,
+      dietUnverified: !!r.dietUnverified,
+    });
+  }
+
+  const feasible = blockers.length === 0 && perPerson.length > 0;
+  const info = {
+    id: venue.id,
+    name: venue.name,
+    cuisines: venue.cuisines,
+    area: venue.area,
+    rating: venue.rating,
+    costForTwo: venue.costForTwo,
+    distance: venue.distance,
+    source: venue.source,
+    menuSource: venue.menu && venue.menu.length ? 'structured' : 'estimated',
+  };
+  if (!feasible) return { venue: info, feasible: false, compat: 0, perPerson, blockers, offer: null, compromises: [], why: [] };
+
+  const nudge = nudgeToOffer(people, perPerson, cands, venue.groupOffer);
+  for (const x of perPerson) {
+    const t = x.satisfied.length + x.missed.length;
+    x.sat = t === 0 ? 1 : x.satisfied.length / t;
+  }
+  const mean = (a) => a.reduce((t, x) => t + x, 0) / a.length;
+  const meanSat = mean(perPerson.map((x) => x.sat));
+  const minSat = Math.min(...perPerson.map((x) => x.sat));
+  const comfort = mean(perPerson.map((x) => Math.max(0, Math.min(1, x.headroom / x.budget))));
+  const compat = Math.round(100 * (0.7 * meanSat + 0.2 * minSat + 0.1 * Math.min(1, comfort * 3)));
+
+  const estSubtotal = perPerson.reduce((t, x) => t + x.meal.subtotal, 0);
+  const offer = evaluateOffer(venue.groupOffer, people.length, estSubtotal);
+
+  const compromises = [];
+  for (const x of perPerson) for (const m of x.missed) compromises.push({ personId: x.personId, name: x.name, pref: m });
+
+  const why = [];
+  const strict = people.filter((p) => p.diet && p.diet !== 'nonveg');
+  if (strict.length) {
+    why.push(
+      `Hard constraints hold for all ${people.length}: ` +
+        strict.map((p) => `${p.name} (${DIETS[p.diet]})`).join(', ') +
+        ' have a valid dish, and every meal is within budget.',
+    );
+  } else {
+    why.push(`Every meal is within each person's budget (${people.length} people).`);
+  }
+  const prefTotals = perPerson.reduce((t, x) => t + x.satisfied.length + x.missed.length, 0);
+  const prefHit = perPerson.reduce((t, x) => t + x.satisfied.length, 0);
+  if (prefTotals) why.push(`${prefHit} of ${prefTotals} stated preferences are met.`);
+  const tight = [...perPerson].sort((a, b) => a.budget - b.budget)[0];
+  why.push(`Tightest budget is ${tight.name} at ${fmtRupees(tight.budget)}; their meal is about ${fmtRupees(tight.cost)}.`);
+  if (nudge.applied) {
+    why.push(
+      'To unlock the group offer, ' +
+        nudge.added.map((a) => `${a.name} adds ${a.added.join(' + ')}`).join('; ') +
+        ' (still inside their own budgets, no preference lost).',
+    );
+  }
+  if (offer) {
+    why.push(
+      offer.eligible
+        ? `Group offer applies: ${offer.percent}% back, about ${fmtRupees(offer.estReward)} across the group.`
+        : `Group offer is close: ${[offer.needGuests ? `${offer.needGuests} more guest(s)` : '', offer.needSpend ? `${fmtRupees(offer.needSpend)} more spend` : ''].filter(Boolean).join(' and ')} needed.`,
+    );
+  }
+  if (info.menuSource === 'estimated') why.push('Menu is not available for this venue, so spend is estimated from cost for two and dietary fit is unverified.');
+
+  return { venue: info, feasible: true, compat, perPerson, blockers: [], offer, offerNudged: nudge.applied, compromises, why, estSubtotal };
+}
+
+/** Rank all venues for the group. Venues that break a hard constraint go to `rejected`. */
+export function solve(people, venues) {
+  const ready = people.filter((p) => p && Number.isFinite(Number(p.budget)));
+  if (ready.length === 0) return { ranked: [], rejected: [], top: null, people: [] };
+  const results = venues.map((v) => evaluateVenue(ready, v));
+  const ranked = results
+    .filter((r) => r.feasible)
+    .sort((a, b) => b.compat - a.compat || a.perPerson.reduce((t, x) => t + x.cost, 0) - b.perPerson.reduce((t, x) => t + x.cost, 0));
+  const rejected = results.filter((r) => !r.feasible);
+  return { ranked, rejected, top: ranked[0] || null, people: ready.map((p) => p.id) };
+}
+
+const mealKey = (pp) => (pp ? pp.meal.items.map((i) => i.name).join(' + ') : '');
+
+/**
+ * The "switch" feature: someone changed a hard constraint (e.g. budget). Compare the solution
+ * before and after for the venue the group had chosen, without restarting the process.
+ */
+export function switchReport(prev, next, selectedVenueId, changedName) {
+  const sel = selectedVenueId || prev.top?.venue.id || null;
+  const was = prev.ranked.find((r) => r.venue.id === sel) || null;
+  const now = next.ranked.find((r) => r.venue.id === sel) || null;
+  const nowRejected = next.rejected.find((r) => r.venue.id === sel) || null;
+  const topNow = next.top;
+
+  const out = { venueId: sel, venueName: was?.venue.name || now?.venue.name || nowRejected?.venue.name || null, changedBy: changedName || null };
+
+  if (now) {
+    const changes = [];
+    for (const pp of now.perPerson) {
+      const before = was?.perPerson.find((x) => x.personId === pp.personId);
+      if (before && mealKey(before) !== mealKey(pp)) {
+        changes.push({ name: pp.name, from: mealKey(before), to: mealKey(pp), costFrom: before.cost, costTo: pp.cost });
+      }
+    }
+    const better = topNow && topNow.venue.id !== sel && topNow.compat - now.compat >= 8 ? topNow : null;
+    out.status = better ? 'better_alternative' : changes.length ? 'still_feasible_with_changes' : 'still_feasible';
+    out.changes = changes;
+    out.alternative = better ? { id: better.venue.id, name: better.venue.name, compat: better.compat } : null;
+    out.headline = better
+      ? `${out.venueName} still works, but ${better.venue.name} now fits the group better (${better.compat}% vs ${now.compat}%).`
+      : changes.length
+        ? `${out.venueName} still works. ${changes.map((c) => c.name).join(', ')} switch${changes.length === 1 ? 'es' : ''} dishes; nobody else changes.`
+        : `${out.venueName} still works with no changes to anyone's meal.`;
+    return out;
+  }
+
+  out.status = 'infeasible';
+  out.blockers = nowRejected?.blockers || [];
+  out.alternative = topNow ? { id: topNow.venue.id, name: topNow.venue.name, compat: topNow.compat } : null;
+  out.changes = [];
+  out.headline = topNow
+    ? `${out.venueName || 'The chosen venue'} no longer works for everyone. Best fit now: ${topNow.venue.name} (${topNow.compat}%).`
+    : `${out.venueName || 'The chosen venue'} no longer works, and no other venue satisfies every hard constraint.`;
+  return out;
+}

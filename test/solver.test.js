@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { solve, switchReport, bestMealForPerson } from '../src/shared/solver.js';
+import { VENUES } from '../src/data/fixtures.js';
+import { TAX_RATE } from '../src/shared/model.js';
+
+const P = (id, name, budget, diet, extra = {}) => ({ id, name, budget, diet, cuisines: [], cravings: [], wants: [], ...extra });
+
+test('hard budget and diet are never violated in any recommended meal', () => {
+  const people = [
+    P('a', 'Asha', 180, 'veg', { cuisines: ['Italian'] }),
+    P('b', 'Bilal', 250, 'nonveg', { cravings: ['spicy'] }),
+    P('c', 'Chen', 160, 'veg', { wants: ['noodles'] }),
+    P('d', 'Dev', 300, 'jain'),
+  ];
+  const r = solve(people, VENUES);
+  for (const v of r.ranked) {
+    for (const pp of v.perPerson) {
+      const person = people.find((p) => p.id === pp.personId);
+      assert.ok(pp.cost <= person.budget + 1e-9, `${person.name} over budget at ${v.venue.name}`);
+      for (const item of pp.meal.items) {
+        if (person.diet === 'veg') assert.equal(item.diet, 'veg');
+        if (person.diet === 'jain') assert.ok(item.jain && item.diet === 'veg');
+      }
+    }
+  }
+});
+
+test('a jain member leaves only venues with a jain meal under budget', () => {
+  const people = [P('a', 'Asha', 400, 'jain'), P('b', 'Bilal', 300, 'nonveg')];
+  const r = solve(people, VENUES);
+  assert.deepEqual(r.ranked.map((x) => x.venue.id), ['v_thali']);
+  assert.ok(r.rejected.length >= 4);
+  assert.match(r.rejected.find((x) => x.venue.id === 'v_malabar').blockers[0].reason, /No jain main course/i);
+});
+
+test('infeasible venues explain who blocks them and why', () => {
+  const people = [P('a', 'Asha', 100, 'veg'), P('b', 'Bilal', 300, 'nonveg')];
+  const r = solve(people, VENUES);
+  const dolce = r.rejected.find((x) => x.venue.id === 'v_dolce');
+  assert.equal(dolce.blockers[0].name, 'Asha');
+  assert.match(dolce.blockers[0].reason, /over/);
+});
+
+test('preferences are soft: unmet cuisine is reported as a compromise, not a rejection', () => {
+  const people = [P('a', 'Asha', 300, 'veg', { cuisines: ['Chinese'] }), P('b', 'Bilal', 300, 'nonveg', { cuisines: ['Italian'] })];
+  const r = solve(people, VENUES);
+  const kallai = r.ranked.find((x) => x.venue.id === 'v_kallai');
+  assert.ok(kallai, 'Cafe Kallai should still be feasible');
+  assert.equal(kallai.compromises.length, 2);
+});
+
+test('specific dish search steers the pick', () => {
+  const people = [P('a', 'Asha', 300, 'veg', { wants: ['paneer butter masala'] }), P('b', 'Bilal', 300, 'nonveg')];
+  const r = solve(people, VENUES);
+  assert.equal(r.top.venue.id, 'v_spice');
+  assert.ok(r.top.perPerson[0].meal.items.some((i) => i.name === 'Paneer Butter Masala'));
+});
+
+test('group offer eligibility depends on guests and spend', () => {
+  const six = ['a', 'b', 'c', 'd', 'e', 'f'].map((id, k) => P(id, id.toUpperCase(), 300, 'nonveg', { wants: ['biryani'] }));
+  const big = solve(six, VENUES).ranked.find((x) => x.venue.id === 'v_spice');
+  assert.equal(big.offer.eligible, true);
+  assert.ok(big.offer.estReward > 0);
+  const two = solve(six.slice(0, 2), VENUES).ranked.find((x) => x.venue.id === 'v_spice');
+  assert.equal(two.offer.eligible, false);
+  assert.equal(two.offer.needGuests, 3);
+});
+
+test('switch: a budget drop keeps the venue but changes only the affected person', () => {
+  const before = [P('a', 'Asha', 300, 'veg'), P('b', 'Bilal', 300, 'nonveg', { wants: ['biryani'] })];
+  const after = [P('a', 'Asha', 180, 'veg'), P('b', 'Bilal', 300, 'nonveg', { wants: ['biryani'] })];
+  const prev = solve(before, VENUES);
+  const next = solve(after, VENUES);
+  const rep = switchReport(prev, next, 'v_spice', 'Asha');
+  assert.ok(['still_feasible_with_changes', 'better_alternative'].includes(rep.status), rep.headline);
+  if (rep.status === 'still_feasible_with_changes') {
+    assert.deepEqual(rep.changes.map((c) => c.name), ['Asha']);
+  }
+});
+
+test('switch: a budget below every main makes the venue infeasible and suggests nothing impossible', () => {
+  const before = [P('a', 'Asha', 300, 'veg'), P('b', 'Bilal', 300, 'nonveg')];
+  const after = [P('a', 'Asha', 60, 'veg'), P('b', 'Bilal', 300, 'nonveg')];
+  const rep = switchReport(solve(before, VENUES), solve(after, VENUES), 'v_spice', 'Asha');
+  assert.equal(rep.status, 'infeasible');
+  assert.equal(rep.blockers[0].name, 'Asha');
+  assert.equal(rep.alternative, null);
+});
+
+test('venue without menu data estimates spend and flags diet as unverified', () => {
+  const live = { id: 'x', name: 'Live Place', cuisines: ['Chinese'], estimatedPerHead: 300, menu: [], source: 'live' };
+  const ok = bestMealForPerson(P('a', 'Asha', 400, 'veg', { cuisines: ['Chinese'] }), live);
+  assert.equal(ok.feasible, true);
+  assert.equal(ok.meal.estimated, true);
+  assert.equal(ok.dietUnverified, true);
+  const no = bestMealForPerson(P('a', 'Asha', 250, 'veg'), live);
+  assert.equal(no.feasible, false);
+  assert.ok(300 * (1 + TAX_RATE) > 250);
+});

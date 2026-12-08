@@ -1,0 +1,18 @@
+{
+  "name": "swiggy-group-dine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Group dining coordinator prototype for Swiggy Food for Thought 2.0 (Dineout + Swiggy MCP)",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/*.test.js",
+    "probe": "node scripts/probe.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "qrcode": "^1.5.4"
+  }
+}
