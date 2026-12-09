@@ -13,3 +13,17 @@
 - Any way for a partner to publish group-size offers or credit Dine Cash.
 - Any API to read a bill or payment confirmation (needed for real bill verification).
 - Real GST/service-charge structure (we assume 5%).
+
+## Food server, used for real menus (verified Dec 2026)
+- `search_restaurants`: `query` required; location via `addressId` or `latitude`+`longitude`. `data.restaurants[]` = { id, name, areaName, cuisines[], avgRating, costForTwo, availabilityStatus ('OPEN'|'CLOSED'|'UNAVAILABLE'), ... }.
+- `get_restaurant_menu`: `restaurantId` required, plus `addressId` or lat/lng; `page`, `pageSize` (max 8 categories). Up to 10 dishes per category. Items { id, name, price, isVeg, inStock, ... }. Nested categories have `subcategories[]`.
+- **The docs don't say whether `price` is rupees or paise.** server/menus.js infers it from the median price. Check `docs/live-samples/menu-bridge.json` after `npm run probe`.
+- There is no ID link between Dineout and Food restaurants. We match by name (generic words stripped) and prefer the same area. Wrong matches are possible, so check the samples.
+- Dineout search returns `cuisine` (not `cuisines`), `locality`, `area`, `rating: { value, count }`, `costForTwo` (string), `offers[]`, `availableDeals[]`.
+
+## Found by the live probe (9 Dec 2026). These override the docs above where they differ.
+- `get_restaurant_menu` **requires `addressId`** and takes no lat/lng.
+- `get_available_slots` returns its slots **only in the text content**. structuredContent has just { restaurantId, date, message, latitude, longitude }. Each date has one `slotId` + `itemId` pair (e.g. slotId=1, itemId="565298-1463597") that covers every time that day; the time goes in `reservationTime` (epoch seconds). Parsed by server/slots.js.
+- Dineout search near NIT Calicut works for "restaurants", "cafe", "family restaurant", "fine dining" and "Calicut", but "biryani" and "Kozhikode" return 0. In practice results look city-wide. Many listings have an empty `costForTwo` and `cuisine`, and none showed `availableDeals`, even though slots with free reservations exist.
+- `get_addresses` items carry { id, addressLine, phoneNumber, addressCategory, addressTag } and **no coordinates**. We pick the address whose text mentions the city.
+- The menu bridge matched 1 of 8 restaurants on the first try (cafes often aren't on delivery), and that match was a false positive, now fixed. Expect real menus for only some venues; the rest fall back to an estimate from cost for two.

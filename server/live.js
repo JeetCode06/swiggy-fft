@@ -9,10 +9,17 @@ import { SERVERS, args } from '../src/mcp/contract.js';
 
 const BASE = process.env.SWIGGY_MCP_BASE || 'https://mcp.swiggy.com';
 export const LOCATION = {
-  latitude: Number(process.env.LAT || 11.3215), // NIT Calicut area by default
+  latitude: Number(process.env.LAT || 11.3215), // NIT Calicut by default
   longitude: Number(process.env.LNG || 75.934),
 };
+// Most Dineout restaurants are in the city, ~20 km from campus. Used when nothing is found near LOCATION.
+export const CITY = { latitude: Number(process.env.CITY_LAT || 11.2588), longitude: Number(process.env.CITY_LNG || 75.7804), name: process.env.CITY_NAME || 'Kozhikode' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Swiggy publishes no numeric rate limit but does return 429 under bursts (seen in testing), and asks
+// clients not to burst. So calls to each server are spaced out, one at a time.
+const MIN_GAP_MS = Number(process.env.SWIGGY_MIN_GAP_MS || 350);
+const isRateLimit = (e) => e?.code === 429 || /\b429\b|rate.?limit|too many/i.test(e?.message || '');
+const isTransient = (e) => isRateLimit(e) || [500, 502, 503, 504].includes(e?.code) || /timeout|ECONN|fetch failed|socket hang up/i.test(e?.message || '');
 
 export class Live {
   constructor(port) {
@@ -20,64 +27,81 @@ export class Live {
       redirectUrl: `http://localhost:${port}/oauth/callback`,
       file: path.join(process.cwd(), '.swiggy-auth.json'),
     });
-    this.client = null;
-    this.transport = null;
-    this.connecting = null;
+    this.clients = new Map(); // server name -> connected Client (one OAuth sign-in covers every server)
+    this.pendingTransport = null;
+    this.chain = Promise.resolve(); // servers are initialised one at a time, as the docs ask
+    this.queues = new Map(); // server -> promise chain, so calls never burst
+    this.lastCall = new Map();
+    this.slotCache = new Map();
+  }
+
+  /** Run fn after the previous call to this server finished and MIN_GAP_MS has passed. */
+  _paced(server, fn) {
+    const prev = this.queues.get(server) || Promise.resolve();
+    const run = prev.catch(() => {}).then(async () => {
+      const wait = (this.lastCall.get(server) || 0) + MIN_GAP_MS - Date.now();
+      if (wait > 0) await sleep(wait);
+      try { return await fn(); } finally { this.lastCall.set(server, Date.now()); }
+    });
+    this.queues.set(server, run);
+    return run;
   }
 
   status() {
-    return { loggedIn: this.provider.loggedIn(), connected: !!this.client, bookingEnabled: process.env.ALLOW_LIVE_BOOKING === '1' };
+    return { loggedIn: this.provider.loggedIn(), connected: [...this.clients.keys()], bookingEnabled: process.env.ALLOW_LIVE_BOOKING === '1' };
   }
 
-  async _open() {
-    const transport = new StreamableHTTPClientTransport(new URL(BASE + SERVERS.dineout), { authProvider: this.provider });
-    const client = new Client({ name: 'swiggy-group-dine', version: '0.1.0' }, { capabilities: {} });
+  async _open(server) {
+    const transport = new StreamableHTTPClientTransport(new URL(BASE + SERVERS[server]), { authProvider: this.provider });
+    const client = new Client({ name: 'swiggy-group-dine', version: '0.2.0' }, { capabilities: {} });
     try {
       await client.connect(transport);
     } catch (e) {
       if (e instanceof UnauthorizedError || /unauthori[sz]ed|401/i.test(e.message)) {
-        this.transport = transport; // keep: finishAuth must be called on this transport
+        this.pendingTransport = transport; // finishAuth must be called on this transport
         return { needsAuth: true, authUrl: this.provider.pendingAuthUrl };
       }
       throw e;
     }
-    this.client = client;
-    this.transport = transport;
+    this.clients.set(server, client);
     return { connected: true };
   }
 
-  connect() {
-    if (this.client) return Promise.resolve({ connected: true });
-    this.connecting ??= this._open().finally(() => (this.connecting = null));
-    return this.connecting;
+  connect(server = 'dineout') {
+    if (this.clients.has(server)) return Promise.resolve({ connected: true });
+    const run = this.chain.then(() => (this.clients.has(server) ? { connected: true } : this._open(server)));
+    this.chain = run.catch(() => {});
+    return run;
   }
 
   async finishAuth(code) {
-    if (!this.transport) throw new Error('No sign-in in progress. Start from "Connect Swiggy".');
-    await this.transport.finishAuth(code);
-    this.client = null;
-    return this.connect();
+    if (!this.pendingTransport) throw new Error('No sign-in in progress. Start from "Connect Swiggy".');
+    await this.pendingTransport.finishAuth(code);
+    this.pendingTransport = null;
+    this.clients.clear();
+    return this.connect('dineout');
   }
 
   logout() {
     this.provider.logout();
-    this.client = null;
-    this.transport = null;
+    this.clients.clear();
+    this.pendingTransport = null;
   }
 
-  /** Call a tool. Reads retry on transient errors (backoff 500ms..4s + jitter); mutating calls never retry. */
-  async call(name, toolArgs, { mutating = false } = {}) {
-    const r = await this.connect();
+  /** Call a tool on one server. Reads retry on transient errors (500ms..4s + jitter); mutating calls never retry. */
+  async callOn(server, name, toolArgs, { mutating = false } = {}) {
+    const r = await this.connect(server);
     if (!r.connected) {
       const e = new Error('Not signed in to Swiggy. Click "Connect Swiggy" first.');
       e.code = 'NEEDS_AUTH';
       e.authUrl = r.authUrl;
       throw e;
     }
-    const delays = mutating ? [] : [500, 1000, 2000, 4000];
+    const client = this.clients.get(server);
+    const delays = mutating ? [] : [500, 1000, 2000, 4000]; // per the docs; rate limits wait longer below
     for (let attempt = 0; ; attempt++) {
       try {
-        const res = await this.client.callTool({ name, arguments: toolArgs });
+        const res = await this._paced(server, () => client.callTool({ name, arguments: toolArgs }));
         const payload = res.structuredContent ?? tryJson(res.content?.[0]?.text);
         if (res.isError || payload?.success === false) {
           const err = new Error(payload?.error?.message || payload?.message || res.content?.[0]?.text || `${name} failed`);
@@ -87,34 +111,107 @@ export class Live {
         }
         return payload?.data ?? payload;
       } catch (e) {
-        const transient = /429|rate|timeout|ECONN|fetch failed|50\d/i.test(e.message);
-        if (mutating || !transient || attempt >= delays.length) throw e;
-        await sleep(delays[attempt] + Math.random() * 250);
+        if (e?.code === 401 || /\b401\b|unauthori[sz]ed/i.test(e.message)) this.clients.delete(server);
+        if (mutating || !isTransient(e) || attempt >= delays.length) {
+          if (isRateLimit(e)) { const err = new Error('Swiggy is rate-limiting requests right now. Wait a minute and try again.'); err.code = 429; throw err; }
+          throw e;
+        }
+        const retryAfter = Number(e?.headers?.get?.('retry-after')) * 1000 || 0;
+        await sleep(Math.max(retryAfter, (isRateLimit(e) ? delays[attempt] * 2 : delays[attempt]) + Math.random() * 300));
       }
     }
   }
 
-  async listTools() {
-    const r = await this.connect();
-    if (!r.connected) return null;
-    return (await this.client.listTools()).tools;
+  call(name, toolArgs, opts) {
+    return this.callOn('dineout', name, toolArgs, opts);
   }
 
-  async searchRestaurants(query, limit = 10) {
-    const data = await this.call('search_restaurants_dineout', args.searchDineout({ query, ...LOCATION, limit }));
+  async listTools(server = 'dineout') {
+    const r = await this.connect(server);
+    if (!r.connected) return null;
+    return (await this.clients.get(server).listTools()).tools;
+  }
+
+  async searchRestaurants(query, limit = 12, where = LOCATION) {
+    const data = await this.call('search_restaurants_dineout', args.searchDineout({ query, latitude: where.latitude, longitude: where.longitude, limit }));
     return normaliseSearch(data);
   }
 
-  async slots(restaurantId, date) {
-    return this.call('get_available_slots', args.availableSlots({ restaurantId, date, ...LOCATION }));
+  /**
+   * Find real restaurants, widening the search if needed: the query near campus, then a few
+   * general queries, then the same in the city centre. Returns { venues, query, where }.
+   */
+  async findRestaurants(query, limit = 12) {
+    const queries = [...new Set([query, 'restaurants', CITY.name, 'cafe', 'family restaurant'].filter(Boolean))];
+    for (const where of [{ ...LOCATION, label: 'near campus' }, { ...CITY, label: `in ${CITY.name}` }]) {
+      for (const q of queries) {
+        const venues = await this.searchRestaurants(q, limit, where);
+        if (venues.length) return { venues, query: q, where: where.label, location: { latitude: where.latitude, longitude: where.longitude } };
+      }
+    }
+    return { venues: [], query, where: 'nowhere' };
+  }
+
+  /** Venue details (docs: structuredContent.data.data.restaurant). Used to fill a missing cost for two. */
+  async details(restaurantId, where = LOCATION) {
+    const d = await this.call('get_restaurant_details', args.restaurantDetails({ restaurantId, latitude: where.latitude, longitude: where.longitude }));
+    const r = d?.data?.restaurant || d?.restaurant || null;
+    if (!r) return null;
+    const cft = num(r.costForTwo);
+    return { costForTwo: cft, estimatedPerHead: cft ? Math.round(cft / 2) : undefined, cuisines: Array.isArray(r.cuisines) ? r.cuisines : [], rating: num(r.avgRating) };
+  }
+
+  /** The signed-in user's saved address nearest to campus (Food menus need an address). Cached. */
+  async addressId() {
+    return (await this.addressInfo())?.id || null;
+  }
+
+  /** { id, label, by } for the saved address used for menus. label is the user's own tag (e.g. "Hostel"), never the address. */
+  async addressInfo() {
+    if (this._address !== undefined) return this._address;
+    const { nearestAddress } = await import('./menus.js');
+    const a = await this.callOn('food', 'get_addresses', {});
+    const pick = nearestAddress(a, LOCATION);
+    const item = (a?.addresses || []).find((x) => x.id === pick?.id);
+    this._address = pick ? { id: pick.id, by: pick.by, label: item?.addressTag || item?.addressCategory || 'saved address' } : null;
+    return this._address;
+  }
+
+  /** Full tool result, for the probe: structuredContent plus the text content. */
+  async callRaw(server, name, toolArgs) {
+    const r = await this.connect(server);
+    if (!r.connected) { const e = new Error('Not signed in to Swiggy. Click "Connect Swiggy" first.'); e.code = 'NEEDS_AUTH'; throw e; }
+    const delays = [1000, 2000, 4000];
+    for (let attempt = 0; ; attempt++) {
+      try { return await this._paced(server, () => this.clients.get(server).callTool({ name, arguments: toolArgs })); }
+      catch (e) { if (!isTransient(e) || attempt >= delays.length) throw e; await sleep(delays[attempt] * (isRateLimit(e) ? 2 : 1) + Math.random() * 300); }
+    }
+  }
+
+  /** Bookable times for one date, parsed from the tool's text content (see server/slots.js). */
+  // One call returns 7 days, so results are cached for 10 minutes per restaurant (the docs also say
+  // not to call it again just because the user picks another date).
+  async slots(restaurantId, date, where = LOCATION, { fresh = false } = {}) {
+    const { parseSlotsText } = await import('./slots.js');
+    const hit = this.slotCache.get(restaurantId);
+    let list = !fresh && hit && Date.now() - hit.at < 10 * 60e3 && hit.dates.includes(date) ? hit.list : null;
+    if (!list) {
+      const res = await this.callRaw('dineout', 'get_available_slots', args.availableSlots({ restaurantId, date, latitude: where.latitude, longitude: where.longitude }));
+      if (res.isError) throw new Error(res.content?.find((c) => c.type === 'text')?.text?.slice(0, 200) || 'Could not load times');
+      const text = (res.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+      list = parseSlotsText(text);
+      const dates = [...new Set([date, ...list.map((x) => x.dateStr)])];
+      this.slotCache.set(restaurantId, { at: Date.now(), list, dates });
+    }
+    return list.filter((s) => s.dateStr === date);
   }
 
   /** Gated: requires ALLOW_LIVE_BOOKING=1 AND an explicit confirm from the caller. Free deals only. */
-  async book({ restaurantId, slot, deal, guestCount, confirm }) {
+  async book({ restaurantId, slot, deal, guestCount, confirm, where = LOCATION }) {
     if (process.env.ALLOW_LIVE_BOOKING !== '1') throw new Error('Live booking is disabled. Set ALLOW_LIVE_BOOKING=1 to enable it.');
     if (confirm !== true) throw new Error('Booking needs explicit confirmation.');
     if (!deal?.isFree) throw new Error('Only free reservations are booked by this prototype.');
-    return this.call('book_table', args.bookTable({ restaurantId, slot, deal, guestCount, ...LOCATION }), { mutating: true });
+    return this.call('book_table', args.bookTable({ restaurantId, slot, deal, guestCount, latitude: where.latitude, longitude: where.longitude }), { mutating: true });
   }
 }
 
@@ -133,30 +230,31 @@ const num = (v) => {
 };
 
 /**
- * The docs describe the search response only loosely, so this is deliberately defensive: it looks
- * for a list and reads a few likely field names. `npm run probe` saves a raw response to
- * docs/live-samples/ so the mapping can be tightened against the real shape.
+ * Dineout search response, per docs/reference/dineout/search_restaurants_dineout:
+ * data.restaurants[] = { id, name, cuisine: string[], locality, area, rating: { value, count },
+ * costForTwo: string, distance?, offers?: [{ offerTitle }], availableDeals?: [{ dealTitle }] }.
+ * Kept tolerant of small shape differences; `npm run probe` saves a real response to compare.
  */
 export function normaliseSearch(data) {
-  const list =
-    (Array.isArray(data) && data) ||
-    pick(data, ['restaurants', 'results', 'items', 'data']) ||
-    Object.values(data || {}).find(Array.isArray) ||
-    [];
-  return (Array.isArray(list) ? list : []).map((r) => {
-    const cft = num(pick(r, ['costForTwo', 'cost_for_two', 'costForTwoString', 'priceForTwo']));
-    const cuisines = pick(r, ['cuisines', 'cuisine']);
+  const list = Array.isArray(data) ? data : data?.restaurants || Object.values(data || {}).find(Array.isArray) || [];
+  return list.map((r) => {
+    const cft = num(pick(r, ['costForTwo', 'cost_for_two']));
+    const cuisines = pick(r, ['cuisine', 'cuisines']);
+    const rating = typeof r.rating === 'object' && r.rating ? r.rating.value : r.rating;
     return {
-      id: String(pick(r, ['restaurantId', 'id', 'restaurant_id'])),
-      name: pick(r, ['name', 'restaurantName', 'title']) || 'Unnamed venue',
-      cuisines: Array.isArray(cuisines) ? cuisines.map(String) : String(cuisines || '').split(/[,|]/).map((s) => s.trim()).filter(Boolean),
-      area: pick(r, ['locality', 'area', 'address', 'location']),
-      rating: num(pick(r, ['rating', 'avgRating', 'avg_rating'])),
+      id: String(pick(r, ['id', 'restaurantId'])),
+      name: pick(r, ['name', 'restaurantName']) || 'Unnamed restaurant',
+      cuisines: Array.isArray(cuisines) ? cuisines.map(String) : String(cuisines || '').split(/[,|]/).map((x) => x.trim()).filter(Boolean),
+      area: pick(r, ['locality', 'area']),
+      rating: num(rating),
+      ratingCount: r.rating?.count,
       costForTwo: cft,
       estimatedPerHead: cft ? Math.round(cft / 2) : undefined,
-      distance: pick(r, ['distance', 'distanceString']),
-      groupOffer: null, // offers are venue-specific commercial terms, not something MCP returns as group tiers
-      menu: [], // Dineout returns menu images, not structured dishes
+      distance: pick(r, ['distance']),
+      offers: [...(r.offers || []).map((o) => o.offerTitle), ...(r.availableDeals || []).map((d) => d.dealTitle)].filter(Boolean).slice(0, 3),
+      groupOffer: null, // group-size offers are a proposal; no MCP tool returns them
+      menu: [],
+      menuStatus: 'pending',
       source: 'live',
     };
   }).filter((v) => v.id !== 'undefined');

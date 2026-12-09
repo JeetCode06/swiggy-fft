@@ -16,10 +16,105 @@ const ROOT = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..'
 const PORT = Number(process.env.PORT || 3000);
 const MODE = process.env.SWIGGY_MODE === 'live' ? 'live' : 'fixture';
 
-let live = null;
+let live = null, LOCATION = null, realMenuFor = null;
 if (MODE === 'live') {
-  const { Live } = await import('./live.js');
-  live = new Live(PORT);
+  const mod = await import('./live.js');
+  live = process.env.SWIGGY_FAKE_SAMPLES ? new (await import('./fake-live.js')).FakeLive(process.env.SWIGGY_FAKE_SAMPLES) : new mod.Live(PORT);
+  LOCATION = mod.LOCATION;
+  // A restart can leave a group mid-load; let it load again on the next visit.
+  for (const s of (await import('./store.js')).allSessions()) if (s.loading || ['searching', 'menus'].includes(s.liveStatus?.state)) { s.loading = false; s.seeded = false; }
+  ({ realMenuFor } = await import('./menus.js'));
+}
+
+// Real menus are cached for 12 hours so a demo doesn't refetch them (data/menus.json, git-ignored).
+const MENU_FILE = path.join(process.cwd(), 'data', 'menus.json');
+let menuCache = {};
+try { menuCache = JSON.parse(fs.readFileSync(MENU_FILE, 'utf8')); } catch { /* none yet */ }
+const saveMenus = () => { try { fs.mkdirSync(path.dirname(MENU_FILE), { recursive: true }); fs.writeFileSync(MENU_FILE, JSON.stringify(menuCache)); } catch { /* best effort */ } };
+
+const SEED_QUERIES = (process.env.SWIGGY_SEED_QUERIES || 'restaurants,cafe,family restaurant,fine dining').split(',').map((q) => q.trim()).filter(Boolean);
+const LIVE_TARGET = 12; // usable restaurants to show
+const LIVE_SCAN = 20; // most candidates to check, to stay gentle on the API
+
+/**
+ * Load real Dineout restaurants near campus and keep only the ones we can price:
+ * a real menu borrowed from Swiggy delivery, or at least a cost for two (from search, or from
+ * get_restaurant_details when search left it blank). Listings with neither are skipped, because a
+ * restaurant we can't price can't be checked against anyone's budget.
+ */
+async function loadLive(s, query) {
+  if (s.loading) return; // one load at a time per group
+  s.loading = true;
+  const queries = query ? [query] : SEED_QUERIES;
+  s.liveStatus = { state: 'searching', query: queries.join(', ') };
+  s.selectedVenueId = null; // the old pick was a demo restaurant
+  s.switch = null;
+  putSession(s); broadcast(s.id);
+  try {
+    const seen = new Map();
+    let where = null;
+    for (const q of queries) {
+      const found = await live.findRestaurants(q, 20);
+      where ||= found;
+      for (const v of found.venues) if (!seen.has(v.id)) seen.set(v.id, v);
+      if (seen.size >= LIVE_SCAN) break;
+    }
+    const candidates = [...seen.values()].sort((a, b) => (b.costForTwo ? 1 : 0) - (a.costForTwo ? 1 : 0)).slice(0, LIVE_SCAN);
+    if (!candidates.length) throw new Error(`Dineout found no restaurants for "${queries.join(', ')}" near campus or in the city.`);
+    s.liveWhere = where?.location || null; // slots and bookings must use the same location
+    const address = await live.addressInfo().catch(() => null);
+    const addressId = address?.id || null;
+    s.liveAddress = address ? { label: address.label, by: address.by } : null;
+    const usable = [];
+    let skipped = 0;
+    s.liveStatus = { state: 'menus', done: 0, total: Math.min(LIVE_TARGET, candidates.length), checked: 0, query: queries.join(', '), where: where?.where };
+    putSession(s); broadcast(s.id);
+    for (const v of candidates) {
+      if (usable.length >= LIVE_TARGET) break;
+      if (!v.costForTwo || !v.cuisines.length) {
+        try {
+          const d = await live.details(v.id, s.liveWhere || undefined);
+          if (d) Object.assign(v, { costForTwo: v.costForTwo || d.costForTwo, estimatedPerHead: v.estimatedPerHead || d.estimatedPerHead, cuisines: v.cuisines.length ? v.cuisines : d.cuisines, rating: v.rating || d.rating });
+        } catch { /* details are a bonus */ }
+      }
+      const hit = menuCache[v.id];
+      let r = hit && Date.now() - hit.at < 12 * 3600e3 ? hit : null;
+      if (!r) {
+        try { r = { ...(await realMenuFor(live, v, addressId)), at: Date.now() }; if (r.status !== 'no-address') { menuCache[v.id] = r; saveMenus(); } }
+        catch (e) { r = { status: 'error', menu: [], error: e.message }; }
+      }
+      v.menu = r.menu || [];
+      v.menuStatus = r.status;
+      v.priceUnit = r.priceUnit;
+      s.liveStatus.checked += 1;
+      if (v.menu.some((i) => i.isMeal) || v.estimatedPerHead) {
+        usable.push(v);
+        s.liveVenues = [...usable];
+        s.liveStatus.done = usable.length;
+      } else skipped += 1;
+      putSession(s); broadcast(s.id);
+    }
+    s.liveVenues = usable;
+    s.liveStatus = { state: usable.length ? 'ready' : 'error', message: usable.length ? null : 'None of the restaurants found list a menu or price yet.', total: usable.length, real: usable.filter((v) => v.menuStatus === 'real').length, skipped, query: queries.join(', '), where: where?.where, noAddress: !addressId };
+  } catch (e) {
+    s.liveStatus = { state: 'error', message: e.code === 'NEEDS_AUTH' ? 'Connect Swiggy first.' : e.message, query };
+  }
+  s.loading = false;
+  putSession(s); broadcast(s.id);
+}
+
+/** get_available_slots: collect every object that carries a slotId, whatever the nesting. */
+function flattenSlots(data, date) {
+  const out = [];
+  const walk = (x, day) => {
+    if (Array.isArray(x)) return x.forEach((y) => walk(y, day));
+    if (!x || typeof x !== 'object') return;
+    const d = x.dateStr || x.date || day;
+    if (x.slotId != null && (x.displayTime || x.reservationTime)) out.push({ ...x, dateStr: x.dateStr || d, availableInventory: x.availableInventory ?? (x.deals?.every((k) => k.soldOut) ? 0 : 1) });
+    else for (const v of Object.values(x)) walk(v, d);
+  };
+  walk(data);
+  return out.filter((x) => !date || !x.dateStr || x.dateStr === date);
 }
 
 // ---------- helpers ----------
@@ -54,7 +149,8 @@ const broadcast = (id) => {
   for (const r of clients.get(id) || []) r.write(`data: ${JSON.stringify({ type: 'update', t: Date.now() })}\n\n`);
 };
 
-const venuePool = (s) => [...VENUES, ...(s.liveVenues || [])];
+// Live mode uses only real restaurants once they've loaded; demo restaurants otherwise.
+const venuePool = (s) => (MODE === 'live' && (s.liveVenues || []).length ? s.liveVenues : MODE === 'live' && s.liveStatus && s.liveStatus.state !== 'error' ? [] : VENUES);
 const ready = (p) => Number.isFinite(p.budget) && p.budget > 0 && !!p.diet;
 const readyPeople = (s) => s.people.filter(ready);
 const inr = (paise) => `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -81,6 +177,10 @@ function sanitisePerson(p) {
 
 function view(s, req) {
   const me = auth(s, req);
+  if (live && !s.seeded && s.stage === 'gather' && live.status().loggedIn) {
+    s.seeded = true;
+    loadLive(s, null);
+  }
   const people = readyPeople(s);
   const solution = solve(people, venuePool(s));
   const selected = s.selectedVenueId ? [...solution.ranked, ...solution.rejected].find((r) => r.venue.id === s.selectedVenueId) : null;
@@ -99,6 +199,9 @@ function view(s, req) {
     },
     selectedVenueId: s.selectedVenueId,
     selected,
+    liveStatus: s.liveStatus || null,
+    liveAddress: me?.isHost ? s.liveAddress || null : null, // the host's own address label; never shown to guests
+    dishNames: [...new Set(venuePool(s).flatMap((v) => (v.menu || []).map((i) => i.name)))].slice(0, 400),
     switch: s.switch,
     booking: s.booking,
     bill: s.bill,
@@ -122,6 +225,7 @@ const myPrefsFromBody = (b, prev = {}) => {
   const list = (v, allowed) => [...new Set((Array.isArray(v) ? v : []).map(String))].filter((x) => !allowed || allowed.includes(x)).slice(0, 8);
   if ('cuisines' in b) out.cuisines = list(b.cuisines, CUISINES);
   if ('cravings' in b) out.cravings = list(b.cravings, CRAVINGS);
+  if ('avoid' in b) out.avoid = list(b.avoid, CRAVINGS).filter((c) => !(out.cravings || []).includes(c));
   if ('wants' in b) out.wants = list(b.wants).map((w) => w.slice(0, 60));
   return out;
 };
@@ -194,8 +298,8 @@ async function api(req, res, u) {
       const venue = venuePool(s).find((v) => v.id === venueId);
       if (!venue) throw new HttpError(404, 'Unknown venue');
       if (venue.source === 'live') {
-        const data = await live.slots(venue.id, date);
-        return send(res, 200, { source: 'live', raw: data });
+        const list = await live.slots(venue.id, date, s.liveWhere || undefined);
+        return send(res, 200, { source: 'live', slots: list.map((x) => ({ ...x, slotId: x.key })) }); // one slotId covers a whole day, so the UI picks by time
       }
       return send(res, 200, { source: 'fixture', slots: fixtureSlots(venueId, date).filter((x) => x.dateStr === date) });
     }
@@ -247,11 +351,10 @@ async function api(req, res, u) {
     if (action === 'live-venues') {
       needHost(s, req);
       if (!live) throw new HttpError(400, 'Start the server with SWIGGY_MODE=live to search real Dineout venues');
-      const found = await live.searchRestaurants(String(b.query || '').slice(0, 60) || 'restaurants');
-      s.liveVenues = found.slice(0, 10);
-      putSession(s);
-      broadcast(s.id);
-      return send(res, 200, { added: s.liveVenues.length });
+      if (!live.status().loggedIn) throw new HttpError(401, 'Connect Swiggy first');
+      s.seeded = true;
+      loadLive(s, String(b.query || '').slice(0, 60) || 'restaurants');
+      return send(res, 202, { started: true });
     }
 
     if (action === 'book') {
@@ -267,8 +370,18 @@ async function api(req, res, u) {
       const venue = venuePool(s).find((v) => v.id === sel.venue.id);
 
       if (venue.source === 'live') {
-        const result = await live.book({ restaurantId: venue.id, slot: b.slot, deal: b.deal, guestCount: guests, confirm: true });
-        s.booking = { mode: 'live', orderId: result?.orderId || result?.bookingId || null, raw: result, venueId: venue.id, venueName: venue.name, guests, bookedAt: Date.now() };
+        const date = b.date || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+        const slot = (await live.slots(venue.id, date, s.liveWhere || undefined)).find((x) => x.key === String(b.slotId));
+        if (!slot) throw new HttpError(409, 'That time is no longer available');
+        const deal = (slot.deals || []).find((d) => d.isFree && !d.soldOut);
+        const base = { venueId: venue.id, venueName: venue.name, guests, dateStr: slot.dateStr || date, displayTime: slot.displayTime, reservationTime: slot.reservationTime ? Number(slot.reservationTime) * 1000 : undefined, bookedAt: Date.now() };
+        if (process.env.ALLOW_LIVE_BOOKING === '1' && deal) {
+          const result = await live.book({ restaurantId: venue.id, slot, deal, guestCount: guests, confirm: true, where: s.liveWhere || undefined });
+          s.booking = { ...base, mode: 'live', orderId: result?.orderId || result?.bookingId || null, raw: result };
+        } else {
+          // Real restaurant and real time, but no reservation is made unless ALLOW_LIVE_BOOKING=1.
+          s.booking = { ...base, mode: 'simulated', orderId: 'SIM-' + rid(3).toUpperCase(), note: deal ? 'Live booking is turned off' : 'No free reservation deal at that time' };
+        }
       } else {
         const slot = fixtureSlots(venue.id, b.date || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })).find((x) => x.slotId === Number(b.slotId));
         if (!slot || slot.availableInventory <= 0) throw new HttpError(409, 'That slot is no longer available');
@@ -408,7 +521,7 @@ async function api(req, res, u) {
   throw new HttpError(404, 'Not found');
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png' };
 function serveStatic(req, res, u) {
   let rel = decodeURIComponent(u.pathname);
   if (/^\/(join|s)\/[a-f0-9]+/.test(rel) || rel === '/') rel = '/index.html';
@@ -439,6 +552,20 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`Swiggy Group Dine on http://localhost:${PORT}  (mode: ${MODE}${aiEnabled() ? ', AI parsing on' : ''})`);
+let port = PORT;
+server.on('error', (e) => {
+  if (e.code !== 'EADDRINUSE') throw e;
+  // Demo mode can simply move to the next free port. Live mode cannot: the OAuth redirect URI
+  // contains the port, so there the user must pick one explicitly.
+  if (!process.env.PORT && MODE === 'fixture' && port < PORT + 10) {
+    port += 1;
+    console.log(`Port ${port - 1} is busy, trying ${port}...`);
+    return server.listen(port);
+  }
+  console.error(`Port ${port} is already in use. Pick another one, e.g.  PowerShell: $env:PORT=3001; npm start`);
+  process.exit(1);
 });
+server.on('listening', () => {
+  console.log(`Swiggy Group Dine on http://localhost:${port}  (mode: ${MODE}${aiEnabled() ? ', AI parsing on' : ''})`);
+});
+server.listen(port);

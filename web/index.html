@@ -2,12 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Group Dine · plan dinner for everyone</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FF5200">
+<title>Group Dine</title>
+<link rel="stylesheet" href="/fonts/fonts.css">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header class="top"><a href="/" class="brand"><span class="dot"></span>Group Dine</a><span id="modeTag" class="tag"></span><span id="liveBox"></span></header>
+<header class="bar">
+  <a href="/" class="logo" aria-label="Group Dine home"><svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#FF5200"/><circle cx="11" cy="14" r="3.2" fill="#fff"/><circle cx="21" cy="14" r="3.2" fill="#fff"/><circle cx="16" cy="21" r="3.2" fill="#fff"/></svg><span>Group Dine</span></a>
+  <span id="modeTag" class="mode"></span>
+  <span id="liveBox" class="livebox"></span>
+</header>
 <main id="app"></main>
 <div id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="/app.js"></script>

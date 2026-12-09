@@ -98,3 +98,21 @@ test('venue without menu data estimates spend and flags diet as unverified', () 
   assert.equal(no.feasible, false);
   assert.ok(300 * (1 + TAX_RATE) > 250);
 });
+
+test('non-veg only: main must be non-veg; pure-veg places are ruled out with a reason', () => {
+  const people = [P('a', 'Arjun', 400, 'meat'), P('b', 'Bea', 300, 'veg')];
+  const r = solve(people, VENUES);
+  const thali = r.rejected.find((x) => x.venue.id === 'v_thali');
+  assert.ok(thali, 'The Thali Co. is all-veg, so it cannot work');
+  assert.match(thali.blockers[0].reason, /No non-veg main/);
+  for (const v of r.ranked) {
+    const main = v.perPerson.find((pp) => pp.personId === 'a').meal.items.find((i) => i.isMeal);
+    assert.equal(main.diet, 'nonveg', v.venue.name);
+  }
+});
+
+test('avoid: "not spicy" steers away from spicy dishes', () => {
+  const p = P('a', 'Asha', 300, 'veg', { avoid: ['spicy'] });
+  const r = bestMealForPerson(p, VENUES.find((v) => v.id === 'v_wok'));
+  assert.ok(r.meal.items.every((i) => !(i.tags || []).includes('spicy')), r.meal.items.map((i) => i.name).join(', '));
+});

@@ -1,0 +1,23 @@
+{
+  "count": 10,
+  "addressKeys": [
+    "id",
+    "addressLine",
+    "phoneNumber",
+    "addressCategory",
+    "addressTag"
+  ],
+  "topKeys": [
+    "addresses",
+    "total",
+    "pagination",
+    "resolution"
+  ],
+  "resolutionKeys": [
+    "resolutionSource",
+    "needsUserClarification",
+    "candidateAddressIds",
+    "defaultAddressId",
+    "scoreUsed"
+  ]
+}

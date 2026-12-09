@@ -18,6 +18,14 @@ export const CONTRACT = {
     },
     get_booking_status: { behaviour: 'read-only', required: null, optional: null }, // schema not yet read
   },
+  // Food server: used only to borrow structured menus for Dineout venues (server/menus.js).
+  food: {
+    // Live schema (probe, 9 Dec 2026): get_restaurant_menu REQUIRES addressId; lat/lng is not accepted.
+    search_restaurants: { behaviour: 'read-only', required: ['query'], optional: ['addressId', 'latitude', 'longitude', 'offset'] },
+    get_restaurant_menu: { behaviour: 'read-only', required: ['restaurantId', 'addressId'], optional: ['page', 'pageSize'] },
+    get_addresses: { behaviour: 'read-only', required: [], optional: ['page', 'pageSize', 'explicitAddressId', 'selectedAddressId', 'latitude', 'longitude'] },
+    get_food_orders: { behaviour: 'read-only', required: ['addressId'], optional: ['activeOnly', 'orderCount'] },
+  },
 };
 
 /** Argument builders. Pure, so they can be unit-tested against CONTRACT without a network. */

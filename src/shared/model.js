@@ -4,11 +4,13 @@
 // Verify against a real receipt before quoting it in the deck.
 export const TAX_RATE = 0.05;
 
+// 'nonveg' means "eats anything". 'meat' means "non-veg only": their main dish must be non-veg.
 export const DIETS = {
   veg: 'Vegetarian',
   egg: 'Eggetarian',
-  nonveg: 'Non-veg',
   jain: 'Jain',
+  nonveg: 'Eats anything',
+  meat: 'Non-veg only',
 };
 
 export const CUISINES = [
@@ -47,10 +49,14 @@ export function dietAllows(diet, item) {
       return item.diet === 'veg' && item.jain === true;
     case 'egg':
       return item.diet === 'veg' || item.diet === 'egg';
+    // 'meat' restricts only the main dish (see solver); sides and drinks can be anything.
     default:
       return true;
   }
 }
+
+/** Can this item be the person's main dish? Stricter than dietAllows for 'meat'. */
+export const mainAllows = (diet, item) => (diet === 'meat' ? item.diet === 'nonveg' : dietAllows(diet, item));
 
 export const fmtRupees = (n) =>
   '₹' + (Math.round(n * 100) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });

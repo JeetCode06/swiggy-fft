@@ -6,9 +6,9 @@
 // The solver is deliberately NOT an LLM. Prices and constraints must be exact, so the model is
 // used only to parse free text into these structures and to explain the result (server/ai.js).
 
-import { TAX_RATE, dietAllows, norm, fmtRupees, DIETS } from './model.js';
+import { TAX_RATE, dietAllows, mainAllows, norm, fmtRupees, DIETS } from './model.js';
 
-const PREF_WEIGHT = { want: 4, cuisine: 2, craving: 1.5 };
+const PREF_WEIGHT = { want: 4, cuisine: 2, craving: 1.5, avoid: 1.5 };
 const withTax = (x) => x * (1 + TAX_RATE);
 
 /** Turn a person's soft preferences into a list the solver can score. */
@@ -18,6 +18,7 @@ export function prefList(person) {
     prefs.push({ kind: 'cuisine', label: person.cuisines.join(' / '), values: person.cuisines });
   }
   for (const c of person.cravings || []) prefs.push({ kind: 'craving', label: c, values: [c] });
+  for (const a of person.avoid || []) prefs.push({ kind: 'avoid', label: `not ${a}`, values: [a] });
   for (const w of person.wants || []) prefs.push({ kind: 'want', label: w, values: [w] });
   return prefs;
 }
@@ -43,6 +44,10 @@ function prefSatisfied(pref, items, venue, estimated) {
   if (pref.kind === 'craving') {
     if (estimated) return false; // cannot be known without a menu
     return items.some((i) => (i.tags || []).includes(pref.values[0]));
+  }
+  if (pref.kind === 'avoid') {
+    if (estimated) return false;
+    return !items.some((i) => (i.tags || []).includes(pref.values[0]));
   }
   // want
   if (estimated) return wantMatches(pref.values[0], null, venue);
@@ -87,24 +92,24 @@ export function bestMealForPerson(person, venue) {
       meal: { items, subtotal: est, cost, estimated: true },
       satisfied,
       missed,
-      dietUnverified: person.diet && person.diet !== 'nonveg',
+      dietUnverified: !!person.diet && person.diet !== 'nonveg',
     };
   }
 
   const allowed = venue.menu.filter((i) => dietAllows(person.diet, i) && !i.soldOut);
-  const anchors = allowed.filter((i) => i.isMeal);
+  const anchors = allowed.filter((i) => i.isMeal && mainAllows(person.diet, i));
   const sides = allowed.filter((i) => ['bread', 'side', 'starter'].includes(i.category));
   const extras = allowed.filter((i) => ['drink', 'dessert'].includes(i.category));
 
   if (anchors.length === 0) {
-    const label = DIETS[person.diet] || 'matching';
-    return { feasible: false, reason: `No ${label.toLowerCase()} main course on the menu` };
+    const label = person.diet === 'meat' ? 'non-veg' : (DIETS[person.diet] || 'matching').toLowerCase();
+    return { feasible: false, reason: `No ${label} main course on the menu` };
   }
   const cheapest = Math.min(...anchors.map((a) => withTax(a.price)));
   if (cheapest > budget) {
     return {
       feasible: false,
-      reason: `Cheapest ${(DIETS[person.diet] || '').toLowerCase()} main is ${fmtRupees(cheapest)} with tax, over ${fmtRupees(budget)}`.replace('  ', ' '),
+      reason: `Cheapest ${person.diet === 'meat' ? 'non-veg' : person.diet === 'nonveg' ? '' : (DIETS[person.diet] || '').toLowerCase()} main is ${fmtRupees(cheapest)} with tax, over ${fmtRupees(budget)}`.replace('  ', ' '),
     };
   }
 
@@ -232,6 +237,8 @@ export function evaluateVenue(people, venue) {
     distance: venue.distance,
     source: venue.source,
     menuSource: venue.menu && venue.menu.length ? 'structured' : 'estimated',
+    menuStatus: venue.menuStatus,
+    offers: venue.offers || [],
   };
   if (!feasible) return { venue: info, feasible: false, compat: 0, perPerson, blockers, offer: null, compromises: [], why: [] };
 
@@ -254,32 +261,33 @@ export function evaluateVenue(people, venue) {
 
   const why = [];
   const strict = people.filter((p) => p.diet && p.diet !== 'nonveg');
+  const dietWord = (d) => (d === 'meat' ? 'non-veg only' : DIETS[d].toLowerCase());
   if (strict.length) {
     why.push(
-      `Hard constraints hold for all ${people.length}: ` +
-        strict.map((p) => `${p.name} (${DIETS[p.diet]})`).join(', ') +
-        ' have a valid dish, and every meal is within budget.',
+      `Everyone stays within budget, and ` +
+        strict.map((p) => `${p.name} (${dietWord(p.diet)})`).join(', ') +
+        (strict.length > 1 ? ' each get' : ' gets') + ' a proper meal.',
     );
   } else {
-    why.push(`Every meal is within each person's budget (${people.length} people).`);
+    why.push(`All ${people.length} meals stay within each person's budget.`);
   }
   const prefTotals = perPerson.reduce((t, x) => t + x.satisfied.length + x.missed.length, 0);
   const prefHit = perPerson.reduce((t, x) => t + x.satisfied.length, 0);
-  if (prefTotals) why.push(`${prefHit} of ${prefTotals} stated preferences are met.`);
+  if (prefTotals) why.push(`${prefHit} of ${prefTotals} wishes met${prefHit === prefTotals ? ', nobody compromises' : ''}.`);
   const tight = [...perPerson].sort((a, b) => a.budget - b.budget)[0];
-  why.push(`Tightest budget is ${tight.name} at ${fmtRupees(tight.budget)}; their meal is about ${fmtRupees(tight.cost)}.`);
+  why.push(`Tightest budget is ${tight.name}'s ${fmtRupees(tight.budget)}. Their meal comes to about ${fmtRupees(Math.round(tight.cost))}.`);
   if (nudge.applied) {
     why.push(
       'To unlock the group offer, ' +
         nudge.added.map((a) => `${a.name} adds ${a.added.join(' + ')}`).join('; ') +
-        ' (still inside their own budgets, no preference lost).',
+        ', still within their own budgets and without losing any wish.',
     );
   }
   if (offer) {
     why.push(
       offer.eligible
-        ? `Group offer applies: ${offer.percent}% back, about ${fmtRupees(offer.estReward)} across the group.`
-        : `Group offer is close: ${[offer.needGuests ? `${offer.needGuests} more guest(s)` : '', offer.needSpend ? `${fmtRupees(offer.needSpend)} more spend` : ''].filter(Boolean).join(' and ')} needed.`,
+        ? `Group offer applies: ${offer.percent}% back, about ${fmtRupees(offer.estReward)} for the group.`
+        : `So close to the group offer: ${[offer.needGuests ? `${offer.needGuests} more guest(s)` : '', offer.needSpend ? `${fmtRupees(offer.needSpend)} more spend` : ''].filter(Boolean).join(' and ')} needed.`,
     );
   }
   if (info.menuSource === 'estimated') why.push('Menu is not available for this venue, so spend is estimated from cost for two and dietary fit is unverified.');

@@ -40,3 +40,4 @@ export const rememberHash = (h) => {
   if (h && !state.seenHashes.includes(h)) state.seenHashes.push(h);
   save();
 };
+export const allSessions = () => Object.values(state.sessions);

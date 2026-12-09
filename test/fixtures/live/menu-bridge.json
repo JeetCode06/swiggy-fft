@@ -1,0 +1,193 @@
+[
+  {
+    "dineout": "Espresso Coffee House",
+    "status": "real",
+    "food": "Espresso Coffee House",
+    "foodArea": "NIT-Calicut",
+    "dishes": 40,
+    "priceUnit": "rupees",
+    "sample": [
+      {
+        "name": "Cheesy Loaded Fries",
+        "price": 210,
+        "diet": "nonveg",
+        "category": "starter"
+      },
+      {
+        "name": "Herb Rice And Grilled Paneer",
+        "price": 425,
+        "diet": "veg",
+        "category": "rice"
+      },
+      {
+        "name": "Farm Fresh",
+        "price": 475,
+        "diet": "veg",
+        "category": "main"
+      },
+      {
+        "name": "Margherita",
+        "price": 425,
+        "diet": "veg",
+        "category": "main"
+      },
+      {
+        "name": "Iced matcha latte",
+        "price": 315,
+        "diet": "veg",
+        "category": "main"
+      },
+      {
+        "name": "Matcha latte",
+        "price": 305,
+        "diet": "veg",
+        "category": "main"
+      }
+    ]
+  },
+  {
+    "dineout": "Gelato Cafe",
+    "status": "real",
+    "food": "Gelato Cafe",
+    "foodArea": "Kunnamangalam",
+    "dishes": 56,
+    "priceUnit": "rupees",
+    "sample": [
+      {
+        "name": "Pistachio Kunafa",
+        "price": 299,
+        "diet": "veg",
+        "category": "main"
+      },
+      {
+        "name": "Hazelnut delight",
+        "price": 239,
+        "diet": "veg",
+        "category": "main"
+      },
+      {
+        "name": "Rafello cakes",
+        "price": 830,
+        "diet": "veg",
+        "category": "dessert"
+      },
+      {
+        "name": "Choco truffle cakes",
+        "price": 700,
+        "diet": "veg",
+        "category": "dessert"
+      },
+      {
+        "name": "Mango cakes",
+        "price": 635,
+        "diet": "veg",
+        "category": "dessert"
+      },
+      {
+        "name": "Gianduia fantasy",
+        "price": 239,
+        "diet": "veg",
+        "category": "main"
+      }
+    ]
+  },
+  {
+    "dineout": "Dr.Cafe",
+    "status": "no-match",
+    "dishes": 0,
+    "sample": [],
+    "candidates": [
+      "N K G Thattukada",
+      "Foodies Restaurant and Kissa Cafe",
+      "Chai Tea Stall"
+    ]
+  },
+  {
+    "dineout": "Cafe Rikka",
+    "status": "real",
+    "food": "Cafe Rikka",
+    "foodArea": "Kunnamangalam",
+    "dishes": 47,
+    "priceUnit": "rupees",
+    "sample": [
+      {
+        "name": "Shawaya",
+        "price": 210,
+        "diet": "nonveg",
+        "category": "main"
+      },
+      {
+        "name": "Chicken Club Sandwich",
+        "price": 224,
+        "diet": "nonveg",
+        "category": "main"
+      },
+      {
+        "name": "Mango",
+        "price": 112,
+        "diet": "veg",
+        "category": "main"
+      },
+      {
+        "name": "Peri Peri Fries",
+        "price": 154,
+        "diet": "veg",
+        "category": "starter"
+      },
+      {
+        "name": "Cold Coffee",
+        "price": 112,
+        "diet": "veg",
+        "category": "drink"
+      },
+      {
+        "name": "Mango Juice",
+        "price": 98,
+        "diet": "veg",
+        "category": "drink"
+      }
+    ]
+  },
+  {
+    "dineout": "E=Mc^2",
+    "status": "no-match",
+    "dishes": 0,
+    "sample": [],
+    "candidates": [
+      "Domino's Pizza",
+      "Burger Lounge",
+      "Chicking"
+    ]
+  },
+  {
+    "dineout": "Slash Resto Cafe",
+    "status": "no-match",
+    "dishes": 0,
+    "sample": [],
+    "candidates": [
+      "Momoflix Resto Cafe (Ad)",
+      "Sapz Resto Cafe"
+    ]
+  },
+  {
+    "dineout": "T Clock Resto Cafe",
+    "status": "no-match",
+    "dishes": 0,
+    "sample": [],
+    "candidates": [
+      "Momoflix Resto Cafe (Ad)",
+      "Sapz Resto Cafe"
+    ]
+  },
+  {
+    "dineout": "Hug a Mug",
+    "status": "no-match",
+    "dishes": 0,
+    "sample": [],
+    "candidates": [
+      "Famous Bakery (Ad)",
+      "New Sana Restaurant",
+      "Spicy Biriyani Hut"
+    ]
+  }
+]
