@@ -167,16 +167,12 @@ function landing() {
       <p class="tiny faint" style="margin-top:12px">${config.mode === 'live' ? 'Live mode: real Swiggy Dineout restaurants.' : 'Demo mode: six made-up restaurants with full menus.'} Student verification and payments are simulated in this prototype.</p>
       <div id="history" style="max-width:460px"></div>
     </div>
-    <div class="demo" aria-hidden="true">
-      <div class="stack-card">
-        <div class="row between"><b>Your table of 6</b><span class="pill ok">6 verified students</span></div>
-        <div class="stack-row"><span>Bill at Spice Route</span><b>₹2,342</b></div>
-        <div class="stack-row ok"><span>Dineout Pay: flat 15% off</span><b>−₹351</b></div>
-        <div class="stack-row total"><span>Paid through Swiggy</span><b>₹1,991</b></div>
-        <div class="stack-row bonus"><span>Student group reward, back as Dine Cash</span><b>+₹100</b></div>
-        <p class="tiny faint" style="margin-top:10px">Each person pays only their own share. Nobody fronts the bill.</p>
-      </div>
-    </div>
+    <ol class="how">
+      <li><span><b>Start a group</b> with a day, a time and where. Send the link.</span></li>
+      <li><span><b>Everyone says</b> what they can spend and eat, and which places work for them.</span></li>
+      <li><span><b>You pick</b> a place that fits everyone, and book it on Dineout.</span></li>
+      <li><span><b>After the meal,</b> each person adds what they had and pays only their own share through Swiggy. Dineout's offer comes off.</span></li>
+    </ol>
   </section>`;
   let token = null, where = config.defaultLocation, place = null;
   const againId = new URLSearchParams(location.search).get('again');
@@ -943,9 +939,15 @@ function renderSettle() {
         : `<p class="small" style="margin-top:10px">${myPay.coveredBy ? `${esc(V.people.find((p) => p.id === myPay.coveredBy)?.name || 'The host')} covered this for you.` : `Paid, ref ${esc(myPay.ref)}.`}${!V.settlement && waitingFor.length ? ` Waiting for <b>${esc(andList(waitingFor.map((p) => p.name)))}</b>. Swiggy pays the restaurant as soon as everyone has paid.` : ''}</p>${!V.settlement && waitingFor.length ? `<div class="row" style="margin-top:8px;gap:6px">${waitingFor.map((p) => `<a class="btn sm" target="_blank" rel="noopener" href="${nudge(p)}">Remind ${esc(p.name)}</a>`).join('')}</div>` : ''}`}</div>` : ''}
     <div class="panel"><div class="row between"><h2>Everyone's share</h2><span class="pill ${paid === total ? 'ok' : 'plain'}">${paid}/${total} paid</span></div>
       <p class="small mute">${V.settlement ? 'Everyone paid their own share. Nobody fronted the bill.' : 'Swiggy pays the restaurant as soon as everyone has paid their share.'}</p>
-      <table class="tbl" style="margin-top:8px"><thead><tr><th>Person</th><th class="n hide-s">Share of bill</th><th class="n hide-s">Offer</th><th class="n">Pays</th><th class="n"></th></tr></thead><tbody>
-      ${st.perPerson.map((p) => `<tr><td><div class="row" style="flex-wrap:nowrap">${av({ id: p.id, name: name(p.id) }, 's')}<div><b>${esc(name(p.id))}</b>${p.lines.length ? `<details data-k="l-${esc(p.id)}"><summary class="tiny">${p.lines.length} dish${p.lines.length > 1 ? 'es' : ''}</summary><div class="tiny mute">${p.lines.map((l) => `<div>${esc(l.name)}${l.sharedWith ? ` <span class="faint">(shared by ${l.sharedWith + 1})</span>` : ''}</div>`).join('')}</div></details>` : ''}</div></div></td><td class="n hide-s">${rs2(p.totalPaise)}</td><td class="n hide-s" style="color:var(--ok)">${p.discountPaise ? '−' + rs2(p.discountPaise) : ''}</td><td class="n"><b class="num" style="font-size:17px">${rs2(p.payPaise)}</b></td><td class="n"><div class="act">${V.payments[p.id]?.status === 'nothing' ? '<span class="pill plain">Nothing to pay</span>' : V.payments[p.id]?.status === 'paid' ? `<span class="pill ok">${V.payments[p.id].coveredBy ? 'Covered by host' : 'Paid'}</span>` : `<span class="pill warn">Due</span>${V.me.isHost && p.id !== V.me.id && !V.settlement ? `<button class="btn sm ghost" data-cover="${esc(p.id)}">Cover</button>` : ''}`}</div></td></tr>`).join('')}
-      </tbody><tfoot><tr><td>Total</td><td class="n hide-s">${rs2(st.billTotalPaise)}</td><td class="n hide-s">${st.discountPaise ? '−' + rs2(st.discountPaise) : ''}</td><td class="n">${rs2(st.payTotalPaise)}</td><td class="n"><span class="pill ${st.payTotalPaise === st.billToPayPaise ? 'ok' : 'bad'}">${st.payTotalPaise === st.billToPayPaise ? 'Adds up' : 'Mismatch'}</span></td></tr></tfoot></table></div>
+      <div class="shares">${st.perPerson.map((p) => { const pay = V.payments[p.id] || {}; return `<div class="share">
+        ${av({ id: p.id, name: name(p.id) }, 's')}
+        <div class="who"><b>${esc(name(p.id))}</b>${p.id === me ? ' <span class="faint small">(you)</span>' : ''}
+          <div class="tiny mute">${p.discountPaise ? `${rs2(p.totalPaise)} bill share, −${rs2(p.discountPaise)} offer` : p.lines.length ? `${p.lines.length} dish${p.lines.length > 1 ? 'es' : ''}` : ''}</div>
+          ${p.lines.length ? `<details data-k="l-${esc(p.id)}"><summary class="tiny">What they had</summary><div class="tiny mute">${p.lines.map((l) => `<div>${esc(l.name)}${l.sharedWith ? ` <span class="faint">(shared by ${l.sharedWith + 1})</span>` : ''}</div>`).join('')}</div></details>` : ''}</div>
+        <div class="amt"><b class="num">${rs2(p.payPaise)}</b>
+          <div class="st">${pay.status === 'nothing' ? '<span class="pill plain">Nothing to pay</span>' : pay.status === 'paid' ? `<span class="pill ok">${pay.coveredBy ? 'Covered by host' : 'Paid'}</span>` : `<span class="pill warn">Due</span>${V.me.isHost && p.id !== me && !V.settlement ? `<button class="btn sm ghost" data-cover="${esc(p.id)}">Cover</button>` : ''}`}</div></div>
+      </div>`; }).join('')}</div>
+      <div class="share-total"><span>Total paid through Swiggy</span><b class="num">${rs2(st.payTotalPaise)}</b><span class="pill ${st.payTotalPaise === st.billToPayPaise ? 'ok' : 'bad'}">${st.payTotalPaise === st.billToPayPaise ? 'Adds up' : 'Mismatch'}</span></div></div>
     ${renderRewards()}
     ${V.me.isHost ? renderCaptured() : ''}`;
   // A finished dinner leads with the receipt above; the full breakdown folds away.
