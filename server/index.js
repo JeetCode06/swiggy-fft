@@ -52,7 +52,7 @@ async function loadLive(s, query) {
   try {
     const seen = new Map();
     let where = null;
-    const loc = locationFor(s.location);
+    const loc = sessionLoc(s);
     for (const q of queries) {
       const found = await live.findRestaurants(q, 20, loc);
       where ||= found;
@@ -118,9 +118,48 @@ async function loadLive(s, query) {
 /** Only tables at least 30 minutes from now can be booked. */
 const future = (slot) => !slot.reservationTime || Number(slot.reservationTime) * 1000 > Date.now() + 30 * 60e3;
 
+// ---------- the plan: when and where (the host sets it when creating the group) ----------
+const istDate = (days = 0) => new Date(Date.now() + days * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+const planEpoch = (plan) => Date.parse(`${plan.date}T${plan.time}:00+05:30`) / 1000;
+const kmBetween = (a, b) => { const R = 6371, r = (x) => (x * Math.PI) / 180; const h = Math.sin(r(b.latitude - a.latitude) / 2) ** 2 + Math.cos(r(a.latitude)) * Math.cos(r(b.latitude)) * Math.sin(r(b.longitude - a.longitude) / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+function parsePlan(b, { allowPast = false } = {}) {
+  const date = String(b.date || '');
+  const time = String(b.time || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < istDate(0) || date > istDate(6)) throw new HttpError(400, 'Pick a date in the next 7 days');
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new HttpError(400, 'Pick a time');
+  if (!allowPast && planEpoch({ date, time }) * 1000 < Date.now() + 30 * 60e3) throw new HttpError(400, 'Pick a time at least 30 minutes from now');
+  let place = null;
+  const lat = Number(b.place?.lat), lng = Number(b.place?.lng);
+  if (b.place && Number.isFinite(lat) && Number.isFinite(lng)) {
+    if (lat < 6 || lat > 37.5 || lng < 68 || lng > 97.5) throw new HttpError(400, 'That location is outside India');
+    place = { lat: Math.round(lat * 100) / 100, lng: Math.round(lng * 100) / 100 }; // ~1 km: privacy, and saved searches get reused
+  }
+  return { date, time, place };
+}
+/** Where to search for this group: a preset area, or the host's own location. */
+function sessionLoc(s) {
+  const p = s.plan?.place;
+  if (!p) return locationFor(s.location);
+  const campus = locationFor('campus') || locationFor();
+  const here = { latitude: p.lat, longitude: p.lng };
+  const nearCampus = campus && kmBetween(here, campus.near) < 25;
+  // Dish lists need a saved delivery address in the same city. Near campus we know which words to look for;
+  // elsewhere we don't, so those groups get menu photos and estimated spend, never another city's menus.
+  return { id: nearCampus ? 'here-campus' : 'here', label: 'Near the host', short: 'near you', near: here, city: nearCampus ? campus.city : { ...here, name: '' }, keywords: nearCampus ? campus.keywords : [] };
+}
+/** The free slot closest to the planned time. */
+function nearestSlot(slots, plan) {
+  if (!plan) return null;
+  const want = planEpoch(plan);
+  const free = slots.filter((x) => x.availableInventory > 0 && x.reservationTime && future(x));
+  if (!free.length) return null;
+  const best = free.reduce((a, x) => (Math.abs(x.reservationTime - want) < Math.abs(a.reservationTime - want) ? x : a));
+  return { ...best, offMin: Math.round((best.reservationTime - want) / 60) };
+}
+
 const availCache = new Map(); // `${venueId}:${date}` -> { at, data }
 async function availabilityFor(s, venue, date) {
-  const key = `${venue.id}:${date}`;
+  const key = `${venue.id}:${date}:${s.plan?.time || ''}`;
   const hit = availCache.get(key);
   if (hit && Date.now() - hit.at < 10 * 60e3) return hit.data;
   const nowSec = Date.now() / 1000 + 30 * 60; // only tables at least 30 minutes away
@@ -138,7 +177,8 @@ async function availabilityFor(s, venue, date) {
     parking = venue.id.charCodeAt(2) % 2 === 0; // demo
   }
   const free = slots.filter((x) => x.availableInventory > 0 && (!x.reservationTime || Number(x.reservationTime) > nowSec));
-  const data = { count: free.length, next: free.slice(0, 4).map((x) => x.displayTime), parking, source: venue.source === 'live' ? 'live' : 'demo' };
+  const near = s.plan && s.plan.date === date ? nearestSlot(slots.filter((x) => x.dateStr === date), s.plan) : null;
+  const data = { count: free.length, next: free.slice(0, 4).map((x) => x.displayTime), parking, source: venue.source === 'live' ? 'live' : 'demo', date, atPlan: near ? { time: near.displayTime, offMin: near.offMin } : null };
   availCache.set(key, { at: Date.now(), data });
   return data;
 }
@@ -259,6 +299,9 @@ function view(s, req) {
     },
     notice: s.notice || null,
     location: s.location ? { id: s.location, label: locationFor(s.location)?.label } : null,
+    plan: s.plan ? { date: s.plan.date, time: s.plan.time, where: s.plan.place ? 'Near the host' : (live ? locationFor(s.location)?.label : 'Demo restaurants') } : null,
+    orders: s.orders || [],
+    menuForBill: billMenu(s),
     pickProblem: s.selectedVenueId && selected && !selected.feasible && s.stage === 'gather' ? selected.blockers.map((b) => `${b.name}: ${b.reason}`) : null,
     unlock: !solution.ranked.length && solution.rejected.length && s.stage === 'gather' ? unlockHints(people, venuePool(s), solution) : [],
     votes: votesOf(s),
@@ -267,6 +310,14 @@ function view(s, req) {
     endedAs: s.endedAs || null,
     taxRate: TAX_RATE,
   };
+}
+
+/** Dishes and menu prices of the booked restaurant, so people can pick what they had. */
+function billMenu(s) {
+  if (!s.booking) return [];
+  const v = venuePool(s).find((x) => x.id === s.booking.venueId);
+  const seen = new Set();
+  return (v?.menu || []).filter((i) => i.name && i.price > 0 && !seen.has(i.name.toLowerCase()) && seen.add(i.name.toLowerCase())).slice(0, 400).map((i) => ({ name: i.name, price: Math.round(i.price * 100) / 100, diet: i.diet }));
 }
 
 /** When nothing works, find the smallest budget change that would open a place up. */
@@ -288,7 +339,12 @@ function unlockHints(people, venues, sol) {
   return hints.sort((a, b) => a.need - a.has - (b.need - b.has)).slice(0, 3);
 }
 
-// ---------- votes: "I'd like this one" / "not for me" ----------
+/** Someone left: their dishes go, and they come off dishes others shared with them. */
+function dropOrdersOf(s, id) {
+  s.orders = (s.orders || []).filter((o) => o.by !== id).map((o) => ({ ...o, sharedWith: o.sharedWith.filter((x) => x !== id) }));
+}
+
+// ---------- votes: "works for me" / "not for me" ----------
 function votesOf(s) {
   const out = {};
   for (const p of s.people) {
@@ -297,18 +353,15 @@ function votesOf(s) {
   }
   return out;
 }
-/** A "not for me" takes a place off the list (with who and why); likes lift a place up the ranking. */
+/**
+ * Votes are advice for the host, who makes the final pick: "works for me" lifts a place, "not for me"
+ * lowers it, but neither hides it. Budgets and diets stay hard rules (the solver already enforces them).
+ */
 function applyVotes(s, sol) {
   const votes = votesOf(s);
-  const name = (id) => s.people.find((p) => p.id === id)?.name || 'Someone';
-  const ranked = [], rejected = [...sol.rejected];
-  for (const r of sol.ranked) {
-    const v = votes[r.venue.id];
-    if (v?.nos.length) rejected.push({ ...r, feasible: false, blockers: v.nos.map((id) => ({ personId: id, name: name(id), reason: 'would rather not go here' })) });
-    else ranked.push({ ...r, likes: v?.likes.length || 0 });
-  }
-  ranked.sort((a, b) => b.compat + b.likes * 6 - (a.compat + a.likes * 6));
-  return { ...sol, ranked, rejected, top: ranked[0] || null };
+  const ranked = sol.ranked.map((r) => ({ ...r, likes: votes[r.venue.id]?.likes.length || 0, nos: votes[r.venue.id]?.nos.length || 0 }));
+  ranked.sort((a, b) => b.compat + b.likes * 6 - b.nos * 8 - (a.compat + a.likes * 6 - a.nos * 8));
+  return { ...sol, ranked, top: ranked[0] || null };
 }
 
 // ---------- memory: what this crew and this person ate before ----------
@@ -419,6 +472,9 @@ async function api(req, res, u) {
     if (!name) throw new HttpError(400, 'Your name is required');
     const student = studentFor(b.studentToken);
     if (!student) throw new HttpError(403, 'Verify your college email first');
+    // No date or time given: 8 pm today, or tomorrow if that's too soon.
+    const plan = parsePlan(b.date || b.time ? b : { ...b, date: planEpoch({ date: istDate(0), time: '20:00' }) * 1000 > Date.now() + 30 * 60e3 ? istDate(0) : istDate(1), time: '20:00' });
+    if (plan.place && !live) plan.place = null; // demo restaurants don't move
     const host = { id: rid(3), name, token: token(), isHost: true, joinedAt: Date.now(), student: { institution: student.institution, masked: student.masked, key: student.emailHash, at: student.at } };
     const s = putSession({
       id: rid(4),
@@ -434,6 +490,8 @@ async function api(req, res, u) {
       settlement: null,
       rewards: null,
       location: live ? (LOCATIONS[b.location] ? b.location : DEFAULT_LOCATION) : null,
+      plan,
+      orders: [],
       createdAt: Date.now(),
     });
     return send(res, 201, { sessionId: s.id, me: { id: host.id, token: host.token } });
@@ -464,7 +522,7 @@ async function api(req, res, u) {
     if (req.method === 'GET' && action === 'availability') {
       // Live tables (and parking, where Dineout lists it) for the top few places, so nobody has to
       // phone around. Dineout doesn't publish wait times; free reservation slots are the real signal.
-      const date = u.searchParams.get('date') || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const date = u.searchParams.get('date') || s.plan?.date || istDate(0);
       const ids = String(u.searchParams.get('venues') || '').split(',').filter(Boolean).slice(0, 3);
       const out = {};
       for (const id of ids) {
@@ -500,6 +558,7 @@ async function api(req, res, u) {
       if (already) return send(res, 200, { me: { id: already.id, token: already.token }, rejoined: true });
       if (s.stage !== 'gather') throw new HttpError(409, 'This group has already booked its table');
       if (!name) throw new HttpError(400, 'Your name is required');
+      if (s.people.some((x) => x.name.trim().toLowerCase() === name.toLowerCase())) { const nice = name[0].toUpperCase() + name.slice(1); throw new HttpError(409, `Someone called ${nice} is already in this group. Add your surname initial, like ${nice} B.`); }
       if (s.people.length >= 20) throw new HttpError(409, 'Dineout bookings take at most 20 guests');
       const p = { id: rid(3), name, token: token(), isHost: false, joinedAt: Date.now(), student: { institution: student.institution, masked: student.masked, key: student.emailHash, at: student.at } };
       s.people.push(p);
@@ -526,6 +585,17 @@ async function api(req, res, u) {
       return send(res, 200, view(s, req));
     }
 
+    if (action === 'plan') {
+      needHost(s, req);
+      if (s.stage !== 'gather') throw new HttpError(409, 'The table is already booked');
+      const next = parsePlan({ ...b, place: s.plan?.place ? { lat: s.plan.place.lat, lng: s.plan.place.lng } : null });
+      s.plan = { ...s.plan, date: next.date, time: next.time };
+      for (const k of availCache.keys()) if (k.includes(':')) availCache.delete(k);
+      s.notice = { at: Date.now(), text: `The host moved the plan to ${new Date(next.date + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${next.time}.` };
+      putSession(s); broadcast(s.id);
+      return send(res, 200, view(s, req));
+    }
+
     if (action === 'vote') {
       const me = needMe(s, req);
       if (s.stage !== 'gather') throw new HttpError(409, 'Voting closes once a table is booked');
@@ -546,6 +616,7 @@ async function api(req, res, u) {
       if (s.archived) throw new HttpError(409, 'This group has ended');
       if (s.bill) throw new HttpError(409, 'The bill has already been split. Ask the host to settle it first');
       s.people = s.people.filter((p) => p.id !== me.id);
+      dropOrdersOf(s, me.id);
       if (s.booking) s.booking.guests = s.people.length; // live bookings must be changed in the Swiggy app
       s.notice = { at: Date.now(), text: `${me.name} can't make it and left the group.` };
       s.switch = null;
@@ -560,6 +631,7 @@ async function api(req, res, u) {
       const target = s.people.find((p) => p.id === b.personId);
       if (!target || target.isHost) throw new HttpError(400, 'Pick a member to remove');
       s.people = s.people.filter((p) => p.id !== target.id);
+      dropOrdersOf(s, target.id);
       if (s.booking) s.booking.guests = s.people.length;
       s.notice = { at: Date.now(), text: `${target.name} was removed by the host.` };
       putSession(s); broadcast(s.id);
@@ -571,6 +643,7 @@ async function api(req, res, u) {
       const host = needHost(s, req);
       const pay = s.payments?.[b.personId];
       if (!pay) throw new HttpError(404, 'No share for that person');
+      if (pay.status === 'nothing') throw new HttpError(409, 'They have nothing to pay');
       if (pay.status !== 'paid') Object.assign(pay, { status: 'paid', at: Date.now(), ref: 'UPI-' + rid(3).toUpperCase(), coveredBy: host.id });
       req.coveredSettle = true;
     }
@@ -588,6 +661,8 @@ async function api(req, res, u) {
     if (action === 'select') {
       needHost(s, req);
       if (s.stage !== 'gather') throw new HttpError(409, 'Already booked');
+      const waiting = s.people.filter((p) => !ready(p));
+      if (b.venueId && waiting.length) throw new HttpError(409, `Wait until everyone has chosen (${waiting.map((p) => p.name).join(', ')} still choosing), or remove them`);
       if (b.venueId && !venuePool(s).some((v) => v.id === b.venueId)) throw new HttpError(404, 'Unknown venue');
       s.selectedVenueId = b.venueId || null;
       s.switch = null;
@@ -651,28 +726,55 @@ async function api(req, res, u) {
       return send(res, 200, view(s, req));
     }
 
-    // ---- after dinner: one settlement through Swiggy Dineout Pay ----
+    // ---- after dinner: everyone adds what they had ----
+    if (action === 'order' || action === 'order-remove' || action === 'orders-done') {
+      const me = needMe(s, req);
+      if (!s.booking) throw new HttpError(409, 'Book a table first');
+      if (s.bill) throw new HttpError(409, 'The bill has been split. Ask the host to reopen it to change dishes');
+      s.orders ||= [];
+      if (action === 'order') {
+        const name = String(b.name || '').trim().slice(0, 60);
+        if (!name) throw new HttpError(400, 'Name the dish');
+        const price = Number(b.price);
+        if (!Number.isFinite(price) || price < 1 || price > 50000) throw new HttpError(400, 'Enter the dish price from the menu, between ₹1 and ₹50,000');
+        const qty = Math.round(Number(b.qty) || 1);
+        if (qty < 1 || qty > 20) throw new HttpError(400, 'Quantity must be 1 to 20');
+        const ids = new Set(s.people.map((p) => p.id));
+        const sharedWith = [...new Set((Array.isArray(b.sharedWith) ? b.sharedWith : []).map(String))].filter((id) => ids.has(id) && id !== me.id);
+        if (s.orders.length >= 150) throw new HttpError(409, 'That is a lot of dishes. Ask the host to split equally instead');
+        s.orders.push({ id: rid(3), by: me.id, name, qty, pricePaise: toPaise(price * qty), unitPaise: toPaise(price), sharedWith, at: Date.now() });
+        me.orderDone = false;
+      } else if (action === 'order-remove') {
+        const o = s.orders.find((x) => x.id === b.id);
+        if (!o) throw new HttpError(404, 'That dish is already gone');
+        if (o.by !== me.id && !me.isHost) throw new HttpError(403, 'Only the person who added it (or the host) can remove it');
+        s.orders = s.orders.filter((x) => x.id !== o.id);
+      } else {
+        me.orderDone = b.done !== false;
+      }
+      putSession(s); broadcast(s.id);
+      return send(res, 200, view(s, req));
+    }
+
+    // ---- the host splits the bill: one settlement through Swiggy Dineout Pay ----
     if (action === 'bill') {
-      needHost(s, req);
+      const host = needHost(s, req);
       if (!s.booking) throw new HttpError(409, 'Book a table first');
       if (s.settlement) throw new HttpError(409, 'Already settled with the restaurant');
       if (Object.values(s.payments || {}).some((p) => p.status === 'paid')) throw new HttpError(409, 'Someone has already paid their share, so the bill is locked');
       if (s.people.some((p) => !p.student)) throw new HttpError(403, 'Everyone must be a verified student to split through Swiggy');
       const people = s.people.map((p) => ({ id: p.id, name: p.name }));
-      const items = (Array.isArray(b.items) ? b.items : []).slice(0, 80).map((i, k) => ({
-        id: String(k + 1),
-        name: String(i.name || `Item ${k + 1}`).slice(0, 60),
-        pricePaise: toPaise(i.price),
-        consumers: (i.consumers || []).map((c) => (typeof c === 'string' ? c : { id: c.id, w: c.w })),
-      }));
       const mode = b.mode === 'equal' ? 'equal' : 'items';
-      if (!items.length) throw new HttpError(400, 'Add at least one dish');
-      if (items.some((i) => !Number.isFinite(i.pricePaise) || i.pricePaise <= 0)) throw new HttpError(400, 'Every dish needs a price above zero');
       const billTotalPaise = toPaise(b.billTotal);
-      if (!(billTotalPaise > 0)) throw new HttpError(400, 'Enter the bill amount the restaurant gave you');
-      const adjustments = {};
-      for (const [id, v] of Object.entries(b.adjustments || {})) if (Number(v)) adjustments[id] = toPaise(v);
-
+      if (!(billTotalPaise > 0) || billTotalPaise > toPaise(500000)) throw new HttpError(400, 'Enter the total printed on the restaurant\'s bill');
+      const present = new Set(s.people.map((p) => p.id));
+      // Dishes come from what each person added, never from the request, so nobody can be charged for a dish they didn't add or share.
+      const items = (s.orders || []).map((o) => ({ id: o.id, name: o.qty > 1 ? `${o.name} ×${o.qty}` : o.name, pricePaise: o.pricePaise, consumers: [o.by, ...o.sharedWith].filter((id) => present.has(id)) })).filter((i) => i.consumers.length);
+      if (mode === 'items') {
+        if (!items.length) throw new HttpError(400, 'Nobody has added a dish yet. Ask everyone to add what they had, or split equally');
+        const notDone = s.people.filter((p) => !p.orderDone && p.id !== host.id);
+        if (notDone.length && b.force !== true) throw new HttpError(409, `${notDone.map((p) => p.name).join(', ')} ${notDone.length > 1 ? "haven't" : "hasn't"} finished adding dishes`);
+      }
       // Price the bill the way Dineout Pay would. Live: create_cart(cartType DINEOUT, billAmount) returns
       // bill.billToPay with the restaurant's offers applied; it creates a cart only, no payment.
       // It runs only when ALLOW_LIVE_CART=1; otherwise the restaurant's listed "Flat N% off" is applied.
@@ -688,14 +790,31 @@ async function api(req, res, u) {
       }
       let settlement;
       try {
-        settlement = computeSettlement({ people, items, mode, taxRate: TAX_RATE, billTotalPaise, billToPayPaise: pricing.billToPayPaise, adjustments });
+        settlement = computeSettlement({ people, items: mode === 'equal' ? [] : items, mode, taxRate: TAX_RATE, billTotalPaise, billToPayPaise: pricing.billToPayPaise });
       } catch (e) { throw new HttpError(400, e.message); }
-      s.bill = { items, mode, billTotalPaise, pricing, settlement, groupOffer: venue.groupOffer || null, submittedAt: Date.now() };
-      s.payments = Object.fromEntries(settlement.perPerson.map((p) => [p.id, { status: 'due', amountPaise: p.payPaise }]));
+      const subtotal = items.reduce((t, i) => t + i.pricePaise, 0);
+      const checks = [];
+      if (mode === 'items' && billTotalPaise > subtotal * 1.35) checks.push(`The bill is ${inr(billTotalPaise - subtotal)} more than the dishes added. Has someone missed a dish?`);
+      if (mode === 'items' && billTotalPaise < subtotal) checks.push(`The bill is ${inr(subtotal - billTotalPaise)} less than the dishes added, so everyone's share is a little lower.`);
+      const nothing = settlement.perPerson.filter((p) => p.payPaise === 0).map((p) => p.name);
+      if (nothing.length) checks.push(`${nothing.join(', ')} added no dishes, so ${nothing.length > 1 ? 'they pay' : 'pays'} nothing.`);
+      s.bill = { items, mode, billTotalPaise, pricing, settlement, checks, groupOffer: venue.groupOffer || null, submittedAt: Date.now() };
+      // A zero share needs no payment; nobody is ever asked to pay a negative amount.
+      s.payments = Object.fromEntries(settlement.perPerson.map((p) => [p.id, p.payPaise > 0 ? { status: 'due', amountPaise: p.payPaise } : { status: 'nothing', amountPaise: 0 }]));
       s.rewards = null;
       s.stage = 'billed';
       putSession(s);
       broadcast(s.id);
+      return send(res, 200, view(s, req));
+    }
+
+    if (action === 'reopen') {
+      needHost(s, req);
+      if (!s.bill || s.settlement) throw new HttpError(409, 'Nothing to reopen');
+      if (Object.values(s.payments || {}).some((p) => p.status === 'paid')) throw new HttpError(409, 'Someone has already paid, so the bill can\'t change');
+      s.bill = null; s.payments = {}; s.stage = 'booked';
+      for (const p of s.people) p.orderDone = false;
+      putSession(s); broadcast(s.id);
       return send(res, 200, view(s, req));
     }
 
@@ -707,9 +826,10 @@ async function api(req, res, u) {
         if (!me.student) throw new HttpError(403, 'Verify as a student to pay through Swiggy');
         const pay = s.payments?.[me.id];
         if (!pay) throw new HttpError(409, 'The host hasn\'t started the payment yet');
+        if (pay.status === 'nothing' || !(pay.amountPaise > 0)) throw new HttpError(409, 'You have nothing to pay on this bill');
         if (pay.status !== 'paid') Object.assign(pay, { status: 'paid', at: Date.now(), ref: 'UPI-' + rid(3).toUpperCase() });
       }
-      if (Object.values(s.payments).every((p) => p.status === 'paid') && !s.settlement) {
+      if (Object.values(s.payments).every((p) => p.status === 'paid' || p.status === 'nothing') && !s.settlement) {
         s.settlement = { at: Date.now(), ref: 'DP-' + rid(3).toUpperCase(), paidPaise: s.bill.settlement.billToPayPaise, simulated: true };
         const venue = venuePool(s).find((v) => v.id === s.booking.venueId) || {};
         const o = venue.groupOffer;

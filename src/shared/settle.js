@@ -39,6 +39,9 @@ export function computeSettlement({ people, items, mode = 'items', taxRate = 0, 
   const weights = split.perPerson.map((p) => Math.max(0, p.totalPaise));
   const shares = apportion(discountPaise, weights.some((w) => w > 0) ? weights : weights.map(() => 1));
   const perPerson = split.perPerson.map((p, k) => ({ ...p, discountPaise: shares[k], payPaise: p.totalPaise - shares[k] }));
+  // Nobody is ever asked to pay a negative amount.
+  const neg = perPerson.find((p) => p.payPaise < 0);
+  if (neg) throw new Error(`${neg.name}'s share would be below zero. Check the dish prices and the bill total`);
   return {
     ...split,
     billTotalPaise,

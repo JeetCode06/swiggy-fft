@@ -105,12 +105,14 @@ function landing() {
       <p class="lede">Everyone verifies their college email and says what they can spend and eat. Group Dine finds the table that works for all of you. Then the whole table pays through Swiggy Dineout together: the restaurant's Dineout offer comes off, and a student group reward comes back.</p>
       <div class="panel" style="max-width:460px">
         <label class="f" for="hn" style="margin-top:0">Your name</label><input id="hn" type="text" maxlength="30" autocomplete="given-name" placeholder="e.g. Satrajit">
-        <label class="f" for="ht">What's the plan?</label><input id="ht" type="text" maxlength="60" value="Friday dinner">
-        ${config.mode === 'live' && config.locations?.length > 1 ? `<label class="f">Where are you eating?</label><div class="seg" id="locSeg">${config.locations.map((l) => `<button data-loc="${esc(l.id)}" class="${l.id === config.defaultLocation ? 'on' : ''}">${esc(l.label)}</button>`).join('')}</div>` : ''}
+        <label class="f" for="ht">What's the plan?</label><input id="ht" type="text" maxlength="60" value="Dinner">
+        <label class="f">When?</label><div class="seg wrap" id="daySeg" role="radiogroup" aria-label="Day"></div>
+        <div class="row" style="margin-top:8px;flex-wrap:nowrap"><select id="hTime" aria-label="Time"></select></div>
+        ${config.mode === 'live' ? `<label class="f">Where?</label><div class="seg wrap" id="locSeg" role="radiogroup" aria-label="Where">${(config.locations || []).map((l) => `<button data-loc="${esc(l.id)}" class="${l.id === config.defaultLocation ? 'on' : ''}" role="radio">Near ${esc(l.label)}</button>`).join('')}<button data-loc="here" role="radio">Near me</button></div><p class="tiny faint" id="whereHelp" style="margin-top:6px"></p>` : ''}
         <div id="verify" style="margin-top:18px"></div>
         <button class="btn primary block" id="go" style="margin-top:14px;height:50px" disabled>Start a group</button>
       </div>
-      <p class="tiny faint" style="margin-top:12px">${config.mode === 'live' ? `Live mode: real Swiggy Dineout restaurants near <span id="whereNote">${esc((config.locations || []).find((x) => x.id === config.defaultLocation)?.label || 'you')}</span>.` : 'Demo mode: six made-up restaurants with full menus.'} Student verification and payments are simulated in this prototype.</p>
+      <p class="tiny faint" style="margin-top:12px">${config.mode === 'live' ? 'Live mode: real Swiggy Dineout restaurants.' : 'Demo mode: six made-up restaurants with full menus.'} Student verification and payments are simulated in this prototype.</p>
       <div id="history" style="max-width:460px"></div>
     </div>
     <div class="demo" aria-hidden="true">
@@ -124,12 +126,35 @@ function landing() {
       </div>
     </div>
   </section>`;
-  let token = null, where = config.defaultLocation;
-  const whereNote = () => { const l = (config.locations || []).find((x) => x.id === where); const n = $('#whereNote'); if (n && l) n.textContent = l.label; };
-  for (const b of $$('#locSeg [data-loc]')) b.onclick = () => { where = b.dataset.loc; whereNote(); for (const x of $$('#locSeg [data-loc]')) x.classList.toggle('on', x === b); };
+  let token = null, where = config.defaultLocation, place = null;
+  // Day and time: the next 7 days, lunch and dinner times, at least an hour from now.
+  const plan = { date: null, time: null };
+  const times = []; for (let m = 11 * 60 + 30; m <= 22 * 60 + 30; m += 30) times.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+  const at = (d, t) => new Date(`${d}T${t}:00+05:30`).getTime();
+  const okTime = (d, t) => at(d, t) > Date.now() + 60 * 60e3;
+  const drawWhen = () => {
+    $('#daySeg').innerHTML = [0, 1, 2, 3, 4, 5, 6].map((n) => { const d = addDays(today(), n); const any = times.some((t) => okTime(d, t)); return any ? `<button data-day="${d}" role="radio" aria-checked="${d === plan.date}" class="${d === plan.date ? 'on' : ''}">${dayLabel(d, n)}</button>` : ''; }).join('');
+    const ok = times.filter((t) => okTime(plan.date, t));
+    if (!ok.includes(plan.time)) plan.time = ok.includes('20:00') ? '20:00' : ok.find((t) => t >= '19:00') || ok[0];
+    $('#hTime').innerHTML = ok.map((t) => `<option value="${t}" ${t === plan.time ? 'selected' : ''}>${fmtTime(t)}</option>`).join('');
+    for (const b of $$('#daySeg [data-day]')) b.onclick = () => { plan.date = b.dataset.day; drawWhen(); };
+  };
+  plan.date = [0, 1, 2].map((n) => addDays(today(), n)).find((d) => times.some((t) => okTime(d, t)));
+  drawWhen();
+  $('#hTime').onchange = (e) => (plan.time = e.target.value);
+  for (const b of $$('#locSeg [data-loc]')) b.onclick = () => {
+    const pick = (id) => { where = id; for (const x of $$('#locSeg [data-loc]')) { x.classList.toggle('on', x.dataset.loc === id); x.setAttribute('aria-checked', x.dataset.loc === id); } };
+    if (b.dataset.loc !== 'here') { place = null; pick(b.dataset.loc); $('#whereHelp').textContent = ''; return; }
+    if (!navigator.geolocation) { toast("This browser can't share your location"); return; }
+    $('#whereHelp').textContent = 'Finding you…';
+    navigator.geolocation.getCurrentPosition((pos) => {
+      place = { lat: pos.coords.latitude, lng: pos.coords.longitude }; pick('here');
+      $('#whereHelp').textContent = 'Restaurants near where you are now. Your exact location is rounded to about 1 km and never shown to the group.';
+    }, () => { $('#whereHelp').textContent = 'Location is blocked. Allow it in your browser, or pick an area.'; }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+  };
   verifyBlock($('#verify'), (t) => { token = t; $('#go').disabled = !t; loadHistory(t); });
   $('#go').onclick = guard(() => withStudent(async () => {
-    const r = await api('POST', '/sessions', { hostName: $('#hn').value, title: $('#ht').value, studentToken: token, location: where });
+    const r = await api('POST', '/sessions', { hostName: $('#hn').value, title: $('#ht').value, studentToken: token, location: where === 'here' ? config.defaultLocation : where, place: where === 'here' ? place : null, date: plan.date, time: plan.time });
     store.set('tok:' + r.sessionId, r.me.token);
     location.href = '/s/' + r.sessionId;
   }, landing));
@@ -212,7 +237,7 @@ async function joinScreen() {
 
 function buildShell() {
   app.innerHTML = `
-    <div class="titlebar"><div><div id="steps"></div><h1 id="title"></h1></div><div id="titleSide"></div></div>
+    <div class="titlebar"><div><div id="steps"></div><h1 id="title"></h1><div id="planLine"></div></div><div id="titleSide"></div></div>
     <div class="layout">
       <aside class="rail"><div id="share" class="panel"></div><div id="members" class="panel"></div><div id="prefs" class="panel"></div></aside>
       <section class="flow"><div id="ended"></div><div id="swbox"></div><div id="results" class="stack" style="gap:16px"></div><div id="book"></div><div id="bill"></div><div id="settle" class="stack" style="gap:16px"></div></section>
@@ -228,6 +253,7 @@ function render() {
 
 function renderInner() {
   $('#title').textContent = V.title;
+  renderPlan();
   renderEnded();
   renderSteps();
   renderShare();
@@ -251,6 +277,24 @@ function renderInner() {
   renderDock();
 }
 
+let planEdit = false;
+function renderPlan() {
+  const el = $('#planLine'), p = V.plan;
+  if (!p) { el.innerHTML = ''; return; }
+  const when = V.booking ? `${new Date(V.booking.dateStr + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${V.booking.displayTime}` : fmtPlan(p);
+  const canEdit = V.me.isHost && V.stage === 'gather' && !V.archived;
+  if (planEdit && canEdit) {
+    const days = [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(today(), n));
+    const times = []; for (let m = 11 * 60 + 30; m <= 22 * 60 + 30; m += 30) times.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+    el.innerHTML = `<div class="row planedit"><select id="pDay" aria-label="Day">${days.map((d, n) => `<option value="${d}" ${d === p.date ? 'selected' : ''}>${dayLabel(d, n)}</option>`).join('')}</select><select id="pTime" aria-label="Time">${times.map((t) => `<option value="${t}" ${t === p.time ? 'selected' : ''}>${fmtTime(t)}</option>`).join('')}</select><button class="btn sm primary" id="pSave">Save</button><button class="btn sm ghost" id="pCancel">Cancel</button></div>`;
+    $('#pCancel').onclick = () => { planEdit = false; renderPlan(); };
+    $('#pSave').onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/plan`, { date: $('#pDay').value, time: $('#pTime').value }, SID); planEdit = false; for (const k of Object.keys(avail)) delete avail[k]; slotState.venueId = null; render(); });
+    return;
+  }
+  el.innerHTML = `<p class="planline">${esc(when)}<span class="dot" aria-hidden="true"></span>${esc(p.where || '')}${canEdit ? ' <button class="linkbtn" id="pEdit">Change</button>' : ''}</p>`;
+  if ($('#pEdit')) $('#pEdit').onclick = () => { planEdit = true; renderPlan(); };
+}
+
 function renderEnded() {
   const el = $('#ended');
   if (!V.archived) { el.innerHTML = ''; return; }
@@ -262,7 +306,7 @@ function renderEnded() {
 
 function renderSteps() {
   const order = ['gather', 'booked', 'billed', 'settled'];
-  const names = { gather: 'Choose', booked: 'Booked', billed: 'Pay', settled: 'Rewards' };
+  const names = { gather: 'Choose', booked: 'Your dishes', billed: 'Pay', settled: 'Done' };
   const at = order.indexOf(V.stage);
   $('#steps').innerHTML = `<div class="steps" aria-label="Progress">${order.map((k, i) => `${i ? '<span class="sep"></span>' : ''}<span class="s ${i === at ? 'on' : i < at ? 'done' : ''}" ${i === at ? 'aria-current="step"' : ''}><i>${i < at ? '✓' : i + 1}</i>${names[k]}</span>`).join('')}</div>`;
 }
@@ -459,17 +503,29 @@ function venueCard(r, rank) {
   </article>`;
 }
 
+const names = (ids) => ids.map((id) => V.people.find((p) => p.id === id)?.name).filter(Boolean);
+const andList = (a) => (a.length <= 1 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
 function voteFoot(r, isSel) {
   const v = r.venue, votes = V.votes[v.id] || { likes: [], nos: [] };
-  const iLike = votes.likes.includes(V.me.id);
-  const likers = votes.likes.map((id) => V.people.find((p) => p.id === id)?.name).filter(Boolean);
+  const yes = votes.likes.includes(V.me.id), no = votes.nos.includes(V.me.id);
   const been = (V.crew?.together || []).find((t) => t.venueId === v.id);
+  const waiting = V.people.length - V.readyCount;
+  const tally = [votes.likes.length ? `<span style="color:var(--ok)">Works for <b>${esc(andList(names(votes.likes)))}</b></span>` : '', votes.nos.length ? `<span style="color:var(--bad)">Not for <b>${esc(andList(names(votes.nos)))}</b></span>` : ''].filter(Boolean).join('<br>');
   return `<div class="foot votes">
-    <div class="grow small">${likers.length ? `<b>${likers.length === 1 ? esc(likers[0]) + ' likes' : esc(likers.slice(0, -1).join(', ')) + ' and ' + esc(likers.at(-1)) + ' like'} this</b>` : `<span class="mute">${r.compromises.length ? `${r.compromises.length} small compromise${r.compromises.length > 1 ? 's' : ''}` : 'No compromises'}</span>`}${been ? `<div class="tiny" style="color:var(--orange-ink)">Your crew ate here on ${esc(new Date(been.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}</div>` : ''}</div>
-    <button class="btn sm ${iLike ? 'on-like' : ''}" data-vote="${esc(v.id)}" data-val="${iLike ? 'clear' : 'like'}" aria-pressed="${iLike}">${iLike ? '♥ Liked' : '♡ Like'}${votes.likes.length ? ` ${votes.likes.length}` : ''}</button>
-    <button class="btn sm ghost" data-vote="${esc(v.id)}" data-val="no">Not for me</button>
-    ${V.me.isHost ? `<button class="btn sm ${isSel ? '' : 'primary'}" data-select="${esc(v.id)}" ${isSel ? 'disabled' : ''}>${isSel ? 'Picked' : 'Pick'}</button>` : ''}
+    <div class="vtally small">${tally || `<span class="mute">${r.compromises.length ? `${r.compromises.length} small compromise${r.compromises.length > 1 ? 's' : ''}` : 'No compromises'}. No votes yet.</span>`}${been ? `<div class="tiny" style="color:var(--orange-ink)">Your crew ate here on ${esc(new Date(been.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}</div>` : ''}</div>
+    <div class="vbtns">
+      <button class="btn sm ${yes ? 'on-like' : ''}" data-vote="${esc(v.id)}" data-val="${yes ? 'clear' : 'like'}" aria-pressed="${yes}">${yes ? '✓ Works for me' : 'Works for me'}</button>
+      <button class="btn sm ${no ? 'on-no' : 'ghost'}" data-vote="${esc(v.id)}" data-val="${no ? 'clear' : 'no'}" aria-pressed="${no}">${no ? '✕ Not for me' : 'Not for me'}</button>
+      ${V.me.isHost ? `<button class="btn sm ${isSel ? '' : 'primary'}" data-select="${esc(v.id)}" data-nos="${votes.nos.length}" ${isSel || waiting ? 'disabled' : ''} title="${waiting ? 'You can pick once everyone has chosen' : ''}">${isSel ? 'Picked' : 'Pick this'}</button>` : ''}
+    </div>
   </div>`;
+}
+
+/** "3 of 5 have voted" for the places on the list. */
+function votedLine() {
+  const ids = new Set(V.solution.ranked.map((r) => r.venue.id));
+  const voted = V.people.filter((p) => Object.entries(V.votes).some(([vid, x]) => ids.has(vid) && (x.likes.includes(p.id) || x.nos.includes(p.id))));
+  return `${voted.length} of ${V.people.length} have voted.`;
 }
 
 function renderResults() {
@@ -490,15 +546,19 @@ function renderResults() {
   if (ls && ['searching', 'menus'].includes(ls.state) && !ranked.length && !rejected.length) { el.innerHTML = liveBanner; return; }
   const crew = (V.crew?.together || [])[0];
   const crewCard = crew ? `<div class="switch compact ok"><h3>You've eaten together before</h3><p class="small">${esc(crew.names.join(', '))} went to ${esc(crew.venueName || 'a restaurant')} on ${esc(new Date(crew.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}${crew.dishes.length ? ` and had ${esc(crew.dishes.slice(0, 3).join(', '))}` : ''}. Places you've been are marked below.</p></div>` : '';
-  let html = liveBanner + crewCard + `<div class="row between" style="align-items:flex-end"><div><h2>${ranked.length ? `${ranked.length} place${ranked.length > 1 ? 's work' : ' works'} for everyone` : 'Nothing works for everyone yet'}</h2><p class="small mute">${V.readyCount < V.people.length ? `Based on ${V.readyCount} of ${V.people.length}. Waiting for the rest.` : ranked.length ? 'Everyone has chosen. Ranked by how well each place fits the whole group.' : 'Everyone has chosen. One small change below would open up a place.'}</p></div></div>`;
-  const vetoed = !ranked.length && V.solution.rejected.length && V.solution.rejected.some((r) => r.blockers.every((b) => /rather not/.test(b.reason)));
-  html += ranked.length ? ranked.map(venueCard).join('') : vetoed && !(V.unlock || []).length ? `<div class="switch warn"><h3>Your group said no to every place that fits.</h3><p class="small">Open "ruled out" below to see who said no where. Anyone can undo their own "Not for me".</p></div>` : `<div class="switch bad"><h3>No place meets every budget and diet yet.</h3>${(V.unlock || []).length ? `<p class="small">Closest fixes:</p>${V.unlock.map((h) => `<p class="small">If <b>${esc(h.name)}</b> could go up to <b>${rs(h.need)}</b> (now ${rs(h.has)}), ${esc(h.venueName)} works for everyone.</p>`).join('')}` : '<p class="small">See what\'s blocking each place below.</p>'}</div>`;
+  let html = liveBanner + crewCard + `<div class="row between" style="align-items:flex-end"><div><h2>${ranked.length ? `${ranked.length} place${ranked.length > 1 ? 's work' : ' works'} for everyone` : 'Nothing works for everyone yet'}</h2><p class="small mute">${V.readyCount < V.people.length ? `Based on ${V.readyCount} of ${V.people.length}. Waiting for ${esc(andList(V.people.filter((p) => !(p.budget && p.diet)).map((p) => p.name)))}.` : ranked.length ? 'Everyone has chosen. Say which places work for you.' : 'Everyone has chosen. One small change below would open up a place.'}</p></div></div>
+    ${ranked.length ? `<div class="switch compact ${V.me.isHost && V.readyCount === V.people.length ? 'ok' : ''}"><p class="small">${V.me.isHost ? (V.readyCount === V.people.length ? `<b>You make the final pick.</b> ${votedLine()}` : `<b>You make the final pick</b> once everyone has chosen. ${votedLine()}`) : `<b>${esc(V.people.find((p) => p.isHost)?.name || 'The host')} makes the final pick</b> once everyone has chosen. Tap "Works for me" or "Not for me" so they know. ${votedLine()}`}</p></div>` : ''}`;
+  html += ranked.length ? ranked.map(venueCard).join('') : `<div class="switch bad"><h3>No place meets every budget and diet yet.</h3>${(V.unlock || []).length ? `<p class="small">Closest fixes:</p>${V.unlock.map((h) => `<p class="small">If <b>${esc(h.name)}</b> could go up to <b>${rs(h.need)}</b> (now ${rs(h.has)}), ${esc(h.venueName)} works for everyone.</p>`).join('')}` : '<p class="small">See what\'s blocking each place below.</p>'}</div>`;
   if (rejected.length) {
-    html += `<details class="out" data-k="out"><summary>${rejected.length} place${rejected.length > 1 ? 's' : ''} ruled out, and why</summary><div style="margin-top:8px">${rejected.map((r) => `<div class="v"><b>${esc(r.venue.name)}</b>${r.blockers.map((b) => `<div class="small mute">${esc(b.name)}: ${esc(b.reason)}${b.personId === V.me.id && /rather not/.test(b.reason) ? ` <button class="btn ghost sm" data-vote="${esc(r.venue.id)}" data-val="clear">Undo</button>` : ''}</div>`).join('')}</div>`).join('')}</div></details>`;
+    html += `<details class="out" data-k="out"><summary>${rejected.length} place${rejected.length > 1 ? 's' : ''} ruled out, and why</summary><div style="margin-top:8px">${rejected.map((r) => `<div class="v"><b>${esc(r.venue.name)}</b>${r.blockers.map((b) => `<div class="small mute">${esc(b.name)}: ${esc(b.reason)}</div>`).join('')}</div>`).join('')}</div></details>`;
   }
   if (config.mode === 'live' && V.me.isHost) html += `<div class="panel"><h3>Search other real restaurants</h3><div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="lq" type="text" placeholder="biryani, cafe, rooftop" maxlength="60"><button id="lsearch" class="btn">Search</button></div><p class="tiny faint">Replaces the list with Dineout results for your search. Menus are borrowed from each restaurant's Swiggy delivery listing when one exists.</p></div>`;
   el.innerHTML = html;
-  for (const b of $$('[data-select]', el)) b.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/select`, { venueId: b.dataset.select }, SID); render(); $('#book')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  for (const b of $$('[data-select]', el)) b.onclick = guard(async () => {
+    const nos = Number(b.dataset.nos || 0);
+    if (nos && b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = `${nos} said no. Pick anyway?`; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = 'Pick this'; } }, 4000); return; }
+    V = await api('POST', `/sessions/${SID}/select`, { venueId: b.dataset.select }, SID); render(); $('#book')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
   for (const b of $$('[data-pics]', el)) b.onclick = () => openPhotos(b.dataset.pics, Number(b.dataset.i));
   for (const b of $$('[data-vote]', el)) b.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/vote`, { venueId: b.dataset.vote, value: b.dataset.val }, SID); render(); });
   loadAvailability(ranked.slice(0, 3).map((r) => r.venue.id));
@@ -540,7 +600,10 @@ function availHtml(id) {
   if (!a) return '';
   if (a === 'loading') return '<span class="tiny faint">Checking free tables…</span>';
   if (a.error) return `<span class="tiny faint">${esc(a.error)}</span>`;
-  const times = a.count ? `<b>Free tables today:</b> ${a.next.map(esc).join(', ')}${a.count > a.next.length ? ` <span class="faint">and ${a.count - a.next.length} more</span>` : ''}` : '<b>No tables left today.</b> Try another day when booking.';
+  const day = V.plan ? new Date(V.plan.date + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : 'today';
+  const times = a.atPlan
+    ? (Math.abs(a.atPlan.offMin) <= 15 ? `<b style="color:var(--ok)">Table free at ${esc(a.atPlan.time)}</b> <span class="faint">on ${esc(day)}</span>` : `<b>Nearest free table: ${esc(a.atPlan.time)}</b> <span class="faint">on ${esc(day)} (${Math.abs(a.atPlan.offMin) >= 60 ? `${Math.round(Math.abs(a.atPlan.offMin) / 60 * 10) / 10} h` : `${Math.abs(a.atPlan.offMin)} min`} ${a.atPlan.offMin > 0 ? 'later' : 'earlier'})</span>`)
+    : a.count ? `<b>Free tables:</b> ${a.next.map(esc).join(', ')}` : `<b>No tables left on ${esc(day)}.</b>`;
   return `<span class="small">${times}</span>${a.parking === true ? ' <span class="pill plain">Parking</span>' : ''}${a.source === 'live' ? ' <span class="pill ok">Live</span>' : ''}`;
 }
 let availTimer;
@@ -562,6 +625,8 @@ function loadAvailability(ids) {
 let slotState = { date: null, slots: null, slotId: null, venueId: null };
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const addDays = (d, n) => new Date(new Date(d + 'T00:00:00+05:30').getTime() + n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+const fmtTime = (t) => { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const fmtPlan = (p) => p ? `${new Date(p.date + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${fmtTime(p.time)}` : '';
 const dayLabel = (d, n) => (n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : new Date(d + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric' }));
 const bookTable = guard(async () => { V = await api('POST', `/sessions/${SID}/book`, { confirm: true, slotId: slotState.slotId, date: slotState.date }, SID); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 
@@ -575,7 +640,7 @@ function renderBook() {
   if (V.stage === 'gather') {
     if (!V.me.isHost || !V.selected || !V.selected.feasible) { el.innerHTML = ''; return; }
     const v = V.selected.venue;
-    if (slotState.venueId !== v.id) slotState = { date: today(), slots: null, slotId: null, venueId: v.id };
+    if (slotState.venueId !== v.id) slotState = { date: V.plan?.date && V.plan.date >= today() ? V.plan.date : today(), slots: null, slotId: null, venueId: v.id, auto: true };
     const allReady = V.readyCount === V.people.length;
     const slot = slotState.slots?.find((s) => String(s.slotId) === String(slotState.slotId));
     el.innerHTML = `<div class="panel"><h2>Book a table at ${esc(v.name)}</h2><p class="small mute">Table for ${V.people.length}.</p>
@@ -584,7 +649,7 @@ function renderBook() {
       ${allReady ? '' : `<p class="small" style="color:var(--warn)">Waiting for ${V.people.length - V.readyCount} more ${V.people.length - V.readyCount > 1 ? 'people' : 'person'} to choose. You can book once everyone has.</p>`}
       <button class="btn primary block" id="bk" style="height:50px" ${slotState.slotId && allReady ? '' : 'disabled'}>${slot ? `Book for ${V.people.length} at ${esc(slot.displayTime)}` : 'Pick a time'}</button>
       ${config.mode === 'fixture' ? '<p class="tiny faint" style="text-align:center;margin-top:8px">Demo booking. No real reservation is made.</p>' : ''}</div>`;
-    for (const b of $$('[data-d]', el)) b.onclick = () => { slotState.date = b.dataset.d; slotState.slots = null; slotState.slotId = null; loadSlots(); renderBook(); renderDock(); };
+    for (const b of $$('[data-d]', el)) b.onclick = () => { slotState.date = b.dataset.d; slotState.slots = null; slotState.slotId = null; slotState.auto = b.dataset.d === V.plan?.date; loadSlots(); renderBook(); renderDock(); };
     for (const b of $$('[data-s]', el)) b.onclick = () => { slotState.slotId = b.dataset.s; renderBook(); renderDock(); };
     $('#bk').onclick = bookTable;
     if (!slotState.slots) loadSlots();
@@ -605,71 +670,138 @@ const loadSlots = guard(async () => {
   const r = await api('GET', `/sessions/${SID}/slots?venueId=${encodeURIComponent(want.venueId)}&date=${want.date}`, null, SID);
   if (slotState.date !== want.date || slotState.venueId !== want.venueId) return;
   slotState.slots = r.slots || [];
-  renderBook();
+  // Start on the free time closest to the plan; the host can still choose another.
+  if (slotState.auto && !slotState.slotId && V.plan && want.date === V.plan.date) {
+    const target = new Date(`${V.plan.date}T${V.plan.time}:00+05:30`).getTime() / 1000;
+    const free = slotState.slots.filter((x) => x.availableInventory > 0 && x.reservationTime);
+    const best = free.sort((a, b) => Math.abs(a.reservationTime - target) - Math.abs(b.reservationTime - target))[0];
+    if (best) slotState.slotId = String(best.slotId);
+  }
+  slotState.auto = false;
+  renderBook(); renderDock();
 });
 
-// ---------------- pay together (one Dineout Pay settlement) ----------------
-// The split decides how much each verified member pays into ONE payment to the restaurant through
-// Swiggy. Dish prices only set the proportions; the money is what Swiggy charges after the offer.
-let billDraft = null;
-function prefillBill() {
-  const items = [];
-  if (V.selected?.feasible) {
-    for (const pp of V.selected.perPerson) for (const it0 of pp.meal.items) {
-      const it = it0.estimated ? { ...it0, name: `${pp.name}'s meal` } : it0; // estimated spend has no dish name
-      const ex = items.find((x) => x.name === it.name);
-      if (ex) ex.consumers.push(pp.personId); else items.push({ name: it.name, price: it.price * 1, consumers: [pp.personId], w: {}, diet: it.diet });
-    }
-  }
-  return { items: items.length ? items : [{ name: '', price: '', consumers: [], w: {} }], total: '', mode: 'items', adj: {}, wOpen: {} };
-}
+// ---------------- after the meal: everyone adds what they had ----------------
+// Each person adds their own dishes (picked from the restaurant's menu when Swiggy has it, so the price
+// fills in) and taps who they shared with. Everyone sees one live bill. The host enters the total
+// printed on the restaurant's bill and splits it; each person then pays only their share through Swiggy.
+const oDraft = { name: '', price: '', qty: 1, shared: [], auto: false };
+let splitDraft = { total: '', mode: 'items' };
 
 function renderBill() {
   const el = $('#bill');
-  if (V.stage !== 'booked') { el.innerHTML = ''; el.dataset.mounted = ''; return; }
-  if (!V.me.isHost) { el.innerHTML = '<div class="panel empty"><div class="ill">🧾</div><h2>Your share shows up here after dinner</h2><p class="mute">The host enters the bill once. You\'ll pay only your own share through Swiggy, with the Dineout offer already taken off.</p></div>'; return; }
-  if (el.dataset.mounted) return;
-  el.dataset.mounted = '1';
-  billDraft ??= prefillBill();
-  drawBill();
+  if (V.stage !== 'booked' || V.archived) { el.innerHTML = ''; el.dataset.mounted = ''; return; }
+  const venue = V.selected?.venue || {};
+  if (!el.dataset.mounted) {
+    el.dataset.mounted = '1';
+    el.innerHTML = `<div class="panel"><h2>What did you have?</h2>
+      <p class="small mute" style="margin-top:6px">Add each dish you ordered${venue.name ? ` at ${esc(venue.name)}` : ''}. Shared something? Tap who you shared it with, and only one of you adds it.</p>
+      <div id="oMine" style="margin-top:12px"></div>
+      <div class="oform">
+        <label class="f" for="oName" style="margin-top:14px">Dish</label>
+        <input id="oName" type="text" list="billMenu" maxlength="60" placeholder="${(V.menuForBill || []).length ? 'Start typing, e.g. ' + esc(V.menuForBill[0].name) : 'e.g. Chicken Biryani'}" autocomplete="off"><datalist id="billMenu">${(V.menuForBill || []).map((m) => `<option value="${esc(m.name)}">${rs(m.price)}</option>`).join('')}</datalist>
+        <div class="row" style="margin-top:8px;flex-wrap:nowrap;gap:8px">
+          <div class="grow"><label class="f" for="oPrice" style="margin:0 0 6px">Menu price</label><input id="oPrice" type="number" inputmode="decimal" min="1" step="1" placeholder="₹"></div>
+          <div><label class="f" style="margin:0 0 6px">How many</label><div class="qty"><button class="btn sm" id="oMinus" aria-label="One fewer">−</button><b id="oQty">1</b><button class="btn sm" id="oPlus" aria-label="One more">+</button></div></div>
+        </div>
+        <p class="tiny faint" id="oHint" style="margin-top:6px">${(V.menuForBill || []).length ? 'Prices fill in from the restaurant\'s Swiggy menu. Change it if the bill shows a different price.' : (venue.menuImages || []).length ? 'This restaurant\'s dish list isn\'t online. <button class="linkbtn" id="oPics">See the menu photos</button> for prices.' : 'Type the price shown on the menu or bill.'}</p>
+        <label class="f">Shared with <span class="faint">(optional)</span></label><div class="chips" id="oShared"></div>
+        <button class="btn primary block" id="oAdd" style="margin-top:14px;height:48px">Add dish</button>
+        <p class="small" id="oErr" style="color:var(--bad)"></p>
+      </div>
+      <div id="oDone" style="margin-top:6px"></div>
+    </div>
+    <div class="panel" id="oTable"></div>`;
+    const name = $('#oName'), price = $('#oPrice');
+    name.value = oDraft.name; price.value = oDraft.price;
+    name.oninput = () => {
+      oDraft.name = name.value;
+      const m = (V.menuForBill || []).find((x) => x.name.toLowerCase() === name.value.trim().toLowerCase());
+      if (m && (!price.value || oDraft.auto)) { price.value = m.price; oDraft.price = String(m.price); oDraft.auto = true; }
+    };
+    price.oninput = () => { oDraft.price = price.value; oDraft.auto = false; };
+    $('#oMinus').onclick = () => { oDraft.qty = Math.max(1, oDraft.qty - 1); $('#oQty').textContent = oDraft.qty; };
+    $('#oPlus').onclick = () => { oDraft.qty = Math.min(20, oDraft.qty + 1); $('#oQty').textContent = oDraft.qty; };
+    if ($('#oPics')) $('#oPics').onclick = () => openPhotos(venue.id, 0);
+    $('#oAdd').onclick = guard(async () => {
+      const err = $('#oErr');
+      if (!oDraft.name.trim()) { err.textContent = 'Name the dish.'; name.focus(); return; }
+      if (!(Number(oDraft.price) >= 1)) { err.textContent = 'Enter its price from the menu.'; price.focus(); return; }
+      // Someone already added this dish and shared it with you? Then you probably shouldn't add it again.
+      const dupe = V.orders.find((o) => o.by !== V.me.id && o.sharedWith.includes(V.me.id) && o.name.toLowerCase() === oDraft.name.trim().toLowerCase());
+      const btn = $('#oAdd');
+      if (dupe && btn.dataset.armed !== '1') { btn.dataset.armed = '1'; err.textContent = `${nameOf(dupe.by)} already added ${dupe.name} and shared it with you. Tap again only if you had another one.`; btn.textContent = 'Add it anyway'; return; }
+      btn.dataset.armed = ''; btn.textContent = 'Add dish';
+      try { V = await api('POST', `/sessions/${SID}/order`, { name: oDraft.name.trim(), price: Number(oDraft.price), qty: oDraft.qty, sharedWith: oDraft.shared }, SID); }
+      catch (e) { err.textContent = e.message; return; }
+      err.textContent = '';
+      Object.assign(oDraft, { name: '', price: '', qty: 1, shared: [], auto: false });
+      name.value = ''; price.value = ''; $('#oQty').textContent = '1';
+      render(); name.focus();
+    });
+  }
+  drawOrders();
 }
 
-function drawBill() {
-  const el = $('#bill'), d = billDraft, ppl = V.people;
-  const sub = d.items.reduce((t, i) => t + (Number(i.price) || 0), 0);
-  const offers = V.selected?.venue?.offers || [];
-  el.innerHTML = `<div class="panel"><h2>Pay the restaurant through Swiggy</h2>
-    <p class="small mute" style="margin-top:6px">Enter the total from the restaurant's bill. Swiggy pays the restaurant once through Dineout Pay${offers.length ? ` (${esc(offers.join(', '))})` : ''}, and each person pays only their own share into it.</p>
-    <label class="f" for="tot">Bill total <span class="faint">(from the restaurant)</span></label>
-    <input id="tot" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(d.total)}" placeholder="e.g. ${(sub * (1 + V.taxRate)).toFixed(0)}">
-    <div class="row between" style="margin-top:18px"><h3>Who had what</h3><div class="seg"><button data-mode="items" class="${d.mode === 'items' ? 'on' : ''}">By dish</button><button data-mode="equal" class="${d.mode === 'equal' ? 'on' : ''}">Equally</button></div></div>
-    <p class="small mute">${d.mode === 'items' ? 'Filled in from your plan. Tap everyone who shared a dish. This only sets who pays what share of the bill above.' : 'Everyone pays the same share.'}</p>
-    ${d.mode === 'items' ? d.items.map((it, k) => `<div class="item" data-k="${k}"><div class="row"><input type="text" data-f="name" placeholder="Dish" value="${esc(it.name)}" maxlength="60" aria-label="Dish name"><input type="number" inputmode="decimal" class="price" data-f="price" placeholder="₹" min="0" step="0.01" value="${esc(it.price)}" aria-label="Menu price"><button class="x" data-rm="${k}" aria-label="Remove ${esc(it.name || 'dish')}">✕</button></div>
-      <div class="chips">${ppl.map((p) => { const on = it.consumers.includes(p.id); return `<button class="chip ${on ? 'on' : ''}" data-c="${esc(p.id)}" aria-pressed="${on}">${esc(p.name)}${on && d.wOpen[k] ? ` <input class="w" type="number" data-w="${esc(p.id)}" value="${it.w[p.id] || 1}" min="0.5" step="0.5" aria-label="${esc(p.name)}'s share">` : ''}</button>`; }).join('')}${it.consumers.length > 1 ? `<button class="btn ghost sm" data-wt="${k}">${d.wOpen[k] ? 'Equal shares' : 'Uneven shares'}</button>` : ''}</div></div>`).join('') + '<button class="btn sm" id="addI" style="margin-top:12px">Add a dish</button>' : ''}
-    <details data-k="adj" style="margin-top:16px"><summary>Adjust someone's share by hand</summary><p class="tiny faint">Amounts must add up to ₹0, e.g. +50 for one person and −50 for another.</p>${ppl.map((p) => `<div class="row" style="margin-top:8px;flex-wrap:nowrap">${av(p, 's')}<span class="grow">${esc(p.name)}</span><input type="number" data-a="${esc(p.id)}" style="width:120px" step="0.01" value="${esc(d.adj[p.id] || '')}" placeholder="± ₹"></div>`).join('')}</details>
-    <button class="btn primary block" id="calc" style="margin-top:18px;height:50px">Get everyone's share</button><p class="small" id="billErr" style="color:var(--bad)"></p></div>`;
-  for (const b of $$('[data-mode]', el)) b.onclick = () => { d.mode = b.dataset.mode; drawBill(); };
-  for (const row of $$('.item', el)) {
-    const k = Number(row.dataset.k), it = d.items[k];
-    row.querySelector('[data-f=name]').oninput = (e) => (it.name = e.target.value);
-    row.querySelector('[data-f=price]').oninput = (e) => (it.price = e.target.value);
-    row.querySelector('[data-rm]').onclick = () => { d.items.splice(k, 1); if (!d.items.length) d.items.push({ name: '', price: '', consumers: [], w: {} }); drawBill(); };
-    for (const c of $$('[data-c]', row)) c.onclick = (e) => { if (e.target.closest('[data-w]')) return; const id = c.dataset.c, i = it.consumers.indexOf(id); i >= 0 ? it.consumers.splice(i, 1) : it.consumers.push(id); drawBill(); };
-    for (const w of $$('[data-w]', row)) { w.onclick = (e) => e.stopPropagation(); w.oninput = (e) => (it.w[w.dataset.w] = Number(e.target.value) || 1); }
-    const wt = row.querySelector('[data-wt]');
-    if (wt) wt.onclick = () => { d.wOpen[k] = !d.wOpen[k]; drawBill(); };
-  }
-  if ($('#addI')) $('#addI').onclick = () => { d.items.push({ name: '', price: '', consumers: [], w: {} }); drawBill(); el.querySelector('.item:last-of-type input')?.focus(); };
-  $('#tot').oninput = (e) => (d.total = e.target.value);
-  for (const a of $$('[data-a]', el)) a.oninput = () => (d.adj[a.dataset.a] = a.value);
-  $('#calc').onclick = async () => {
-    if (!Number(d.total)) { $('#billErr').textContent = 'Enter the bill total from the restaurant.'; $('#tot').focus(); return; }
-    const items = d.mode === 'equal'
-      ? [{ name: 'Bill', price: d.total, consumers: [V.me.id] }]
-      : d.items.filter((i) => i.name || i.price).map((i) => ({ name: i.name || 'Dish', price: i.price, consumers: i.consumers.filter((id) => V.people.some((p) => p.id === id)).map((id) => (d.wOpen[d.items.indexOf(i)] ? { id, w: i.w[id] || 1 } : id)) })); // drop anyone who has left
-    try { V = await api('POST', `/sessions/${SID}/bill`, { mode: d.mode, billTotal: d.total, items, adjustments: Object.fromEntries(Object.entries(d.adj).filter(([, v]) => Number(v))) }, SID); $('#billErr').textContent = ''; render(); $('#settle').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-    catch (err) { $('#billErr').textContent = err.message; }
-  };
+const nameOf = (id) => V.people.find((p) => p.id === id)?.name || 'Someone';
+function drawOrders() {
+  const me = V.me.id, mine = V.orders.filter((o) => o.by === me), withMe = V.orders.filter((o) => o.by !== me && o.sharedWith.includes(me));
+  const line = (o, canRemove) => `<div class="oline"><div class="grow"><b>${esc(o.name)}${o.qty > 1 ? ` ×${o.qty}` : ''}</b><div class="tiny mute">${o.by === me ? (o.sharedWith.length ? `Shared with ${esc(andList(names(o.sharedWith)))}` : 'Just you') : `Added by ${esc(nameOf(o.by))}, shared by ${o.sharedWith.length + 1}`}</div></div><b class="num">${rs2(o.pricePaise)}</b>${canRemove ? `<button class="x" data-orm="${esc(o.id)}" aria-label="Remove ${esc(o.name)}">✕</button>` : ''}</div>`;
+  $('#oMine').innerHTML = mine.length || withMe.length
+    ? `${mine.map((o) => line(o, true)).join('')}${withMe.length ? `<p class="tiny faint" style="margin:10px 0 4px">Shared with you</p>${withMe.map((o) => line(o, V.me.isHost)).join('')}` : ''}`
+    : '<p class="small mute">Nothing added yet.</p>';
+  // chips for "shared with" (people can leave, so redraw each time)
+  oDraft.shared = oDraft.shared.filter((id) => V.people.some((p) => p.id === id));
+  $('#oShared').innerHTML = V.people.filter((p) => p.id !== me).map((p) => `<button class="chip ${oDraft.shared.includes(p.id) ? 'on' : ''}" data-sh="${esc(p.id)}" aria-pressed="${oDraft.shared.includes(p.id)}">${esc(p.name)}</button>`).join('');
+  for (const c of $$('[data-sh]')) c.onclick = () => { const i = oDraft.shared.indexOf(c.dataset.sh); i >= 0 ? oDraft.shared.splice(i, 1) : oDraft.shared.push(c.dataset.sh); drawOrders(); };
+  for (const b of $$('[data-orm]')) b.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/order-remove`, { id: b.dataset.orm }, SID); render(); });
+  const meP = V.people.find((p) => p.id === me);
+  $('#oDone').innerHTML = meP?.orderDone
+    ? `<p class="small" style="color:var(--ok)"><b>✓ You're done.</b> <button class="linkbtn" id="oUndo">I forgot something</button></p>`
+    : `<button class="btn block" id="oFin" style="height:46px">That's everything I had</button>`;
+  if ($('#oFin')) $('#oFin').onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/orders-done`, { done: true }, SID); render(); });
+  if ($('#oUndo')) $('#oUndo').onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/orders-done`, { done: false }, SID); render(); $('#oName').focus(); });
+
+  // the table's bill so far (everyone sees it)
+  const sub = V.orders.reduce((t, o) => t + o.pricePaise, 0);
+  const share = Object.fromEntries(V.people.map((p) => [p.id, 0]));
+  for (const o of V.orders) { const ids = [o.by, ...o.sharedWith].filter((id) => id in share); for (const id of ids) share[id] += o.pricePaise / ids.length; }
+  const waiting = V.people.filter((p) => !p.orderDone && !p.isHost);
+  const host = V.people.find((p) => p.isHost);
+  const tbl = $('#oTable');
+  const existingTotal = tbl.querySelector('#bTotal');
+  const focused = document.activeElement === existingTotal;
+  const peopleHtml = V.people.map((p) => `<div class="oline">${av(p, 's')}<div class="grow"><b>${esc(p.name)}</b><div class="tiny ${p.orderDone ? '' : 'mute'}" style="${p.orderDone ? 'color:var(--ok)' : ''}">${p.orderDone ? '✓ Done' : p.isHost ? 'Host' : 'Adding dishes…'}</div></div><span class="num small">${rs2(Math.round(share[p.id]))}</span></div>`).join('');
+  const head = `<div class="row between"><h2>The table's bill so far</h2><span class="pill ${waiting.length ? 'plain' : 'ok'}">${V.people.length - waiting.length}/${V.people.length} done</span></div><p class="small mute">${V.orders.length} dish${V.orders.length === 1 ? '' : 'es'}, ${rs2(sub)} before tax. Shared dishes are split between the people who shared them.</p><div style="margin-top:8px">${peopleHtml}</div>`;
+  if (!V.me.isHost) { tbl.innerHTML = head + `<p class="small mute" style="margin-top:12px">When everyone's done, ${esc(host?.name || 'the host')} enters the total from the restaurant's bill and splits it. Then you pay just your share through Swiggy.</p>`; return; }
+  if (focused) { tbl.querySelector('#bHead').innerHTML = head; drawSplitState(waiting, sub); return; } // don't wipe the total while it's being typed
+  tbl.innerHTML = `<div id="bHead">${head}</div>
+    <div class="splitbox"><label class="f" for="bTotal">Total on the restaurant's bill</label>
+    <input id="bTotal" type="number" inputmode="decimal" min="1" step="0.01" value="${esc(splitDraft.total)}" placeholder="${sub ? `about ${Math.round((sub / 100) * (1 + V.taxRate))} with tax` : 'e.g. 2573'}">
+    <div class="row between" style="margin-top:12px"><span class="small mute">Split by</span><div class="seg"><button data-sm="items" class="${splitDraft.mode === 'items' ? 'on' : ''}">What each had</button><button data-sm="equal" class="${splitDraft.mode === 'equal' ? 'on' : ''}">Equally</button></div></div>
+    <p class="small" id="bState" style="margin-top:10px"></p>
+    <button class="btn primary block" id="bSplit" style="height:50px">Split the bill</button><p class="small" id="bErr" style="color:var(--bad)"></p></div>`;
+  $('#bTotal').oninput = (e) => (splitDraft.total = e.target.value);
+  for (const b of $$('[data-sm]', tbl)) b.onclick = () => { splitDraft.mode = b.dataset.sm; drawOrders(); };
+  drawSplitState(waiting, sub);
+  $('#bSplit').onclick = guard(async () => {
+    const btn = $('#bSplit'), err = $('#bErr');
+    if (!(Number(splitDraft.total) > 0)) { err.textContent = 'Enter the total printed on the bill.'; $('#bTotal').focus(); return; }
+    const notDone = V.people.filter((p) => !p.orderDone && !p.isHost);
+    const force = splitDraft.mode === 'items' && notDone.length > 0;
+    if (force && btn.dataset.armed !== '1') { btn.dataset.armed = '1'; btn.textContent = 'Split anyway'; err.textContent = `${andList(notDone.map((p) => p.name))} ${notDone.length > 1 ? "haven't" : "hasn't"} finished. Their share will only include what's added so far.`; return; }
+    try { V = await api('POST', `/sessions/${SID}/bill`, { mode: splitDraft.mode, billTotal: splitDraft.total, force }, SID); }
+    catch (e) { err.textContent = e.message; btn.dataset.armed = ''; btn.textContent = 'Split the bill'; return; }
+    render(); $('#settle').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
+function drawSplitState(waiting, sub) {
+  const el = $('#bState');
+  if (!el) return;
+  el.innerHTML = splitDraft.mode === 'equal' ? `<span class="mute">Everyone pays the same share of the total.</span>`
+    : !V.orders.length ? '<span style="color:var(--warn)">Nobody has added a dish yet.</span>'
+    : waiting.length ? `<span style="color:var(--warn)">Waiting for ${esc(andList(waiting.map((p) => p.name)))} to finish.</span>`
+    : '<span style="color:var(--ok)">Everyone is done. Enter the total and split.</span>';
 }
 
 function renderSettle() {
@@ -677,7 +809,9 @@ function renderSettle() {
   if (!V.bill) { el.innerHTML = ''; return; }
   const { settlement: st, pricing } = V.bill;
   const me = V.me.id;
-  const paid = Object.values(V.payments).filter((p) => p.status === 'paid').length, total = V.people.length;
+  const owing = Object.values(V.payments).filter((p) => p.status !== 'nothing');
+  const paid = owing.filter((p) => p.status === 'paid').length, total = owing.length;
+  const nobodyPaid = paid === 0;
   const mine = st.perPerson.find((p) => p.id === me);
   const myPay = V.payments[me];
   const venue = V.selected?.venue || {};
@@ -696,12 +830,14 @@ function renderSettle() {
       ${pricing.cashback ? `<p class="tiny faint">Plus ${pricing.cashback}% cashback under Dineout's own terms (not counted here).</p>` : ''}
       ${pricing.source === 'demo' ? '<p class="tiny faint" style="margin-top:8px">Demo pricing from the restaurant\'s listed offer. With live carts on, Swiggy prices the bill itself.</p>' : ''}${pricing.note ? `<p class="tiny" style="color:var(--warn)">${esc(pricing.note)}</p>` : ''}
     </div>
-    ${mine && myPay ? `<div class="panel mypay"><div class="row between" style="align-items:flex-end"><div><p class="small mute" style="margin:0">Your share</p><b class="num" style="font-size:40px;line-height:1">${rs2(mine.payPaise)}</b>${mine.discountPaise ? `<p class="small" style="color:var(--ok);margin:4px 0 0">You save ${rs2(mine.discountPaise)}</p>` : ''}</div>${myPay.status === 'paid' ? '<span class="pill ok">Paid</span>' : ''}</div>
+    ${V.me.isHost && !V.settlement && (V.bill.checks || []).length ? `<div class="switch compact warn">${V.bill.checks.map((t) => `<p class="small">${esc(t)}</p>`).join('')}${nobodyPaid ? '<p class="small">Something wrong? <button class="linkbtn" id="reopen">Reopen the bill</button> before anyone pays.</p>' : ''}</div>` : V.me.isHost && !V.settlement && nobodyPaid ? '<p class="small mute">Something wrong? <button class="linkbtn" id="reopen">Reopen the bill</button> before anyone pays.</p>' : ''}
+    ${mine && myPay && myPay.status === 'nothing' ? `<div class="panel mypay"><p class="small mute" style="margin:0">Your share</p><b class="num" style="font-size:40px;line-height:1">₹0</b><p class="small mute" style="margin-top:8px">You didn't add any dishes, so there's nothing for you to pay. If that's wrong, ask ${esc(V.people.find((p) => p.isHost)?.name || 'the host')} to reopen the bill.</p></div>` : ''}
+    ${mine && myPay && myPay.status !== 'nothing' ? `<div class="panel mypay"><div class="row between" style="align-items:flex-end"><div><p class="small mute" style="margin:0">Your share</p><b class="num" style="font-size:40px;line-height:1">${rs2(mine.payPaise)}</b>${mine.discountPaise ? `<p class="small" style="color:var(--ok);margin:4px 0 0">You save ${rs2(mine.discountPaise)}</p>` : ''}</div>${myPay.status === 'paid' ? '<span class="pill ok">Paid</span>' : ''}</div>
       ${myPay.status !== 'paid' ? `<button class="btn primary block" id="payMine" style="margin-top:14px;height:54px;font-size:17px">Pay ${rs2(mine.payPaise)} with UPI</button><p class="tiny faint" style="text-align:center;margin-top:6px">Demo payment. Nothing is charged in this prototype.</p>` : `<p class="tiny faint" style="margin-top:8px">Paid, ref ${esc(myPay.ref)}.</p>`}</div>` : ''}
     <div class="panel"><div class="row between"><h2>Everyone's share</h2><span class="pill ${paid === total ? 'ok' : 'plain'}">${paid}/${total} paid</span></div>
       <p class="small mute">${V.settlement ? 'Everyone paid their own share. Nobody fronted the bill.' : 'Swiggy pays the restaurant as soon as everyone has paid their share.'}</p>
       <table class="tbl" style="margin-top:8px"><thead><tr><th>Person</th><th class="n hide-s">Share of bill</th><th class="n hide-s">Offer</th><th class="n">Pays</th><th class="n"></th></tr></thead><tbody>
-      ${st.perPerson.map((p) => `<tr><td><div class="row" style="flex-wrap:nowrap">${av({ id: p.id, name: name(p.id) }, 's')}<div><b>${esc(name(p.id))}</b>${p.lines.length ? `<details data-k="l-${esc(p.id)}"><summary class="tiny">${p.lines.length} dish${p.lines.length > 1 ? 'es' : ''}</summary><div class="tiny mute">${p.lines.map((l) => `<div>${esc(l.name)}${l.sharedWith ? ` <span class="faint">(shared by ${l.sharedWith + 1})</span>` : ''}</div>`).join('')}</div></details>` : ''}</div></div></td><td class="n hide-s">${rs2(p.totalPaise)}</td><td class="n hide-s" style="color:var(--ok)">${p.discountPaise ? '−' + rs2(p.discountPaise) : ''}</td><td class="n"><b class="num" style="font-size:17px">${rs2(p.payPaise)}</b></td><td class="n"><div class="act">${V.payments[p.id]?.status === 'paid' ? `<span class="pill ok">${V.payments[p.id].coveredBy ? 'Covered by host' : 'Paid'}</span>` : `<span class="pill warn">Due</span>${V.me.isHost && p.id !== V.me.id && !V.settlement ? `<button class="btn sm ghost" data-cover="${esc(p.id)}">Cover</button>` : ''}`}</div></td></tr>`).join('')}
+      ${st.perPerson.map((p) => `<tr><td><div class="row" style="flex-wrap:nowrap">${av({ id: p.id, name: name(p.id) }, 's')}<div><b>${esc(name(p.id))}</b>${p.lines.length ? `<details data-k="l-${esc(p.id)}"><summary class="tiny">${p.lines.length} dish${p.lines.length > 1 ? 'es' : ''}</summary><div class="tiny mute">${p.lines.map((l) => `<div>${esc(l.name)}${l.sharedWith ? ` <span class="faint">(shared by ${l.sharedWith + 1})</span>` : ''}</div>`).join('')}</div></details>` : ''}</div></div></td><td class="n hide-s">${rs2(p.totalPaise)}</td><td class="n hide-s" style="color:var(--ok)">${p.discountPaise ? '−' + rs2(p.discountPaise) : ''}</td><td class="n"><b class="num" style="font-size:17px">${rs2(p.payPaise)}</b></td><td class="n"><div class="act">${V.payments[p.id]?.status === 'nothing' ? '<span class="pill plain">Nothing to pay</span>' : V.payments[p.id]?.status === 'paid' ? `<span class="pill ok">${V.payments[p.id].coveredBy ? 'Covered by host' : 'Paid'}</span>` : `<span class="pill warn">Due</span>${V.me.isHost && p.id !== V.me.id && !V.settlement ? `<button class="btn sm ghost" data-cover="${esc(p.id)}">Cover</button>` : ''}`}</div></td></tr>`).join('')}
       </tbody><tfoot><tr><td>Total</td><td class="n hide-s">${rs2(st.billTotalPaise)}</td><td class="n hide-s">${st.discountPaise ? '−' + rs2(st.discountPaise) : ''}</td><td class="n">${rs2(st.payTotalPaise)}</td><td class="n"><span class="pill ${st.payTotalPaise === st.billToPayPaise ? 'ok' : 'bad'}">${st.payTotalPaise === st.billToPayPaise ? 'Adds up' : 'Mismatch'}</span></td></tr></tfoot></table></div>
     ${renderRewards()}
     ${V.me.isHost ? renderCaptured() : ''}`;
@@ -709,6 +845,8 @@ function renderSettle() {
     if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Pay their share?'; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = 'Cover'; } }, 4000); return; }
     V = await api('POST', `/sessions/${SID}/cover`, { personId: b.dataset.cover }, SID); render();
   });
+  const ro = el.querySelector('#reopen');
+  if (ro) ro.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/reopen`, {}, SID); render(); $('#bill')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   const pay = el.querySelector('#payMine');
   if (pay) pay.onclick = guard(async () => { pay.disabled = true; pay.textContent = 'Paying…'; V = await api('POST', `/sessions/${SID}/pay`, {}, SID); render(); });
 }
