@@ -311,3 +311,66 @@ test('after the meal: shared dishes, someone who had nothing, never a negative p
   assert.ok(v.settlement);
   assert.equal(v.settlement.paidPaise, v.bill.settlement.billToPayPaise);
 });
+
+test('names come from the college email; clashes use the surname initial', async () => {
+  const s = await call('POST', '/api/verify/start', { email: `satrajit_b25${n++}cs@nitc.ac.in` });
+  const conf = await call('POST', '/api/verify/confirm', { challengeId: s.j.challengeId, code: s.j.demoCode });
+  assert.equal(conf.j.name, 'Satrajit');
+  assert.ok(!JSON.stringify(conf.j).includes('b25'), 'the roll number is not echoed back');
+  const c = await call('POST', '/api/sessions', { studentToken: conf.j.studentToken }); // no name typed
+  assert.equal(c.status, 201);
+  const sid = c.j.sessionId;
+  let v = (await call('GET', `/api/sessions/${sid}`, null, c.j.me.token)).j;
+  assert.equal(v.people[0].name, 'Satrajit');
+  const A1 = (await call('POST', `/api/sessions/${sid}/join`, { studentToken: await student(`anwesha.dutta.x${n++}@iitm.ac.in`) })).j.me;
+  const A2 = await call('POST', `/api/sessions/${sid}/join`, { studentToken: await student(`anwesha.bose.x${n++}@iitm.ac.in`) });
+  assert.equal(A2.status, 201);
+  v = (await call('GET', `/api/sessions/${sid}`, null, c.j.me.token)).j;
+  assert.deepEqual(v.people.map((p) => p.name), ['Satrajit', 'Anwesha', 'Anwesha B']);
+  void A1;
+  const roll = await call('POST', `/api/sessions/${sid}/join`, { studentToken: await student(`b25${n++}cs@nitc.ac.in`) });
+  assert.equal(roll.status, 400, 'a bare roll number has no name, so one must be typed');
+});
+
+test('history keeps what each person paid, saved and ate; plan again; past dinners open on any device', async () => {
+  const tH = await student(), tA = await student();
+  const c = await call('POST', '/api/sessions', { hostName: 'Host', title: 'Biryani night', studentToken: tH });
+  const sid = c.j.sessionId, H = c.j.me;
+  const A = (await call('POST', `/api/sessions/${sid}/join`, { name: 'Asha', studentToken: tA })).j.me;
+  for (const m of [H, A]) await call('PUT', `/api/sessions/${sid}/me`, { budget: 600, diet: 'nonveg' }, m.token);
+  await call('POST', `/api/sessions/${sid}/select`, { venueId: 'v_spice' }, H.token);
+  const day = new Date(Date.now() + 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const slot = (await call('GET', `/api/sessions/${sid}/slots?venueId=v_spice&date=${day}`, null, H.token)).j.slots.find((x) => x.availableInventory > 0);
+  await call('POST', `/api/sessions/${sid}/book`, { confirm: true, slotId: slot.slotId, date: day }, H.token);
+  await call('POST', `/api/sessions/${sid}/order`, { name: 'Chicken Biryani', price: 320 }, A.token);
+  await call('POST', `/api/sessions/${sid}/order`, { name: 'Raita', price: 60, sharedWith: [A.id] }, H.token);
+  await call('POST', `/api/sessions/${sid}/orders-done`, {}, A.token);
+  let v = (await call('POST', `/api/sessions/${sid}/bill`, { billTotal: 400 }, H.token)).j;
+  const ashaShare = v.bill.settlement.perPerson.find((p) => p.id === A.id);
+  for (const m of [A, H]) v = (await call('POST', `/api/sessions/${sid}/pay`, {}, m.token)).j;
+  assert.equal(v.archived, true);
+
+  const hist = await fetch(B + '/api/history', { headers: { 'x-student': tA } }).then((r) => r.json());
+  const h = hist.find((x) => x.id === sid);
+  assert.equal(h.mine.paidPaise, ashaShare.payPaise);
+  assert.equal(h.mine.savedPaise, ashaShare.discountPaise);
+  assert.ok(h.mine.savedPaise > 0, 'Spice Route has a Dineout offer');
+  assert.deepEqual(h.others, ['Host']);
+  assert.equal(h.when.date, day);
+  assert.ok(h.myDishes.includes('Chicken Biryani') && h.myDishes.includes('Raita'));
+
+  // Asha opens the past dinner on a new phone: verifying again gets her back in, read-only
+  const back = await call('POST', `/api/sessions/${sid}/join`, { studentToken: tA });
+  assert.equal(back.status, 200);
+  assert.equal(back.j.rejoined, true);
+  assert.equal((await call('POST', `/api/sessions/${sid}/join`, { name: 'Stranger', studentToken: await student() })).status, 409, 'strangers cannot join a finished dinner');
+  assert.equal((await call('PUT', `/api/sessions/${sid}/me`, { budget: 300 }, back.j.me.token)).status, 409, 'still read-only');
+
+  // plan again: the new group remembers who came, for the host's invite
+  const again = await call('POST', '/api/sessions', { hostName: 'Asha', title: 'Biryani night', studentToken: tA, again: sid });
+  v = (await call('GET', `/api/sessions/${again.j.sessionId}`, null, again.j.me.token)).j;
+  assert.deepEqual(v.again.names, ['Host']);
+  const notMine = await call('POST', '/api/sessions', { hostName: 'X', studentToken: await student(), again: sid });
+  v = (await call('GET', `/api/sessions/${notMine.j.sessionId}`, null, notMine.j.me.token)).j;
+  assert.equal(v.again, null, "can't read someone else's history through plan again");
+});

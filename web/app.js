@@ -40,6 +40,7 @@ async function boot() {
   if (config.mode === 'live') renderLiveBox();
   const m = location.pathname.match(/^\/(?:s|join)\/([a-f0-9]+)/);
   if (m) return session(m[1]);
+  if (location.pathname === '/history') return historyPage();
   landing();
 }
 
@@ -52,7 +53,7 @@ function verifyBlock(el, onReady) {
     if (state.verified) {
       el.innerHTML = `<div class="verified"><span class="ic ok" aria-hidden="true">✓</span><div class="grow"><b>Verified student</b><div class="tiny mute">${esc(state.masked)}, ${esc(state.institution)}</div></div><button class="btn ghost sm" id="vReset">Use another email</button></div>`;
       $('#vReset', el).onclick = () => { store.set('student', ''); draw({}); onReady(null); };
-      onReady(state.studentToken);
+      onReady(state.studentToken, state);
       return;
     }
     el.innerHTML = `<label class="f" for="vEmail" style="margin-top:0">College email <span class="faint">(students only)</span></label>
@@ -76,25 +77,76 @@ function verifyBlock(el, onReady) {
   };
   draw(saved?.studentToken ? { verified: true, ...saved } : {});
 }
+/** "You'll appear as Satrajit" (from the college email), with a Change link. Falls back to a name box. */
+function nameField(el, guess, id) {
+  let editing = !guess, value = guess || '';
+  const draw = (err) => {
+    el.innerHTML = editing
+      ? `<label class="f" for="${id}">Your name</label><input id="${id}" type="text" maxlength="30" autocomplete="given-name" value="${esc(value)}" placeholder="e.g. Satrajit">${err ? `<p class="small" style="color:var(--bad);margin-top:6px">${esc(err)}</p>` : guess ? '' : '<p class="tiny faint" style="margin-top:6px">Your email didn\'t include a name, so add the one your friends know.</p>'}`
+      : `<p class="asname">You'll appear as <b>${esc(value)}</b> <button class="linkbtn" type="button">Change</button></p>`;
+    if (editing) $('#' + id).oninput = (e) => (value = e.target.value);
+    else el.querySelector('button').onclick = () => { editing = true; draw(); $('#' + id).focus(); };
+  };
+  draw();
+  return { get: () => value.trim(), edit: (err) => { editing = true; draw(err); $('#' + id).focus(); } };
+}
+
 /** Server tokens live in memory; if the server restarted, ask to verify again. */
 async function withStudent(fn, retry) {
   try { return await fn(); } catch (e) { if (e.status === 403 && /Verify/.test(e.message)) { store.set('student', ''); retry(); toast('Please verify your college email again.'); return null; } throw e; }
 }
 
+let historyCache = null;
+async function fetchHistory(token) {
+  const r = await fetch('/api/history', { headers: { 'x-student': token } });
+  if (!r.ok) throw Object.assign(new Error('Verify your college email to see your dinners'), { status: r.status });
+  return (historyCache = await r.json());
+}
+const savedOf = (h) => (h.mine ? h.mine.savedPaise + h.mine.rewardPaise : 0);
+
+/** On the start screen: a one-line pointer to your dinners. The full list lives at /history. */
 async function loadHistory(token) {
   const el = $('#history');
   if (!el) return;
   if (!token) { el.innerHTML = ''; return; }
   try {
-    const r = await fetch('/api/history', { headers: { 'x-student': token } });
-    if (!r.ok) { el.innerHTML = ''; return; }
-    const list = await r.json();
-    el.innerHTML = list.length ? `<h2 style="margin:28px 0 10px">Your past groups</h2>${list.map((h) => `<div class="panel past"><div class="row between"><b>${esc(h.title)}</b><span class="pill ${h.status === 'settled' ? 'ok' : 'plain'}">${h.status === 'settled' ? 'Paid' : 'Cancelled'}</span></div>
-      <p class="small mute" style="margin:4px 0 0">${esc(new Date(h.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}${h.venueName ? `, ${esc(h.venueName)}` : ''}. With ${esc(h.names.join(', '))}.</p>
-      ${h.status === 'settled' ? `<p class="small" style="margin:4px 0 0">${rs2(h.paidPaise)} paid through Swiggy${h.rewardPaise ? `, ${rs2(h.rewardPaise)} back as Dine Cash` : ''}${h.myDishes.length ? `. You had ${esc(h.myDishes.slice(0, 3).join(', '))}` : ''}.</p>` : ''}
-      <a class="btn ghost sm" href="/s/${esc(h.id)}" style="margin-top:6px;padding-left:0">Open summary</a></div>`).join('')}` : '';
-    if (location.hash === '#history' && list.length) el.scrollIntoView({ behavior: 'smooth' });
+    const list = (await fetchHistory(token)).filter((h) => h.status === 'settled');
+    const saved = list.reduce((t, h) => t + savedOf(h), 0);
+    el.innerHTML = list.length ? `<a class="panel past row between" href="/history" style="text-decoration:none;color:inherit;margin-top:16px"><span><b>Your dinners</b><br><span class="small mute">${list.length} dinner${list.length > 1 ? 's' : ''}${saved ? `, ${rs2(saved)} saved` : ''}. Last: ${esc(list[0].venueName || list[0].title)}</span></span><span class="linkbtn">See all</span></a>` : '';
   } catch { el.innerHTML = ''; }
+}
+
+/** /history: every dinner you were part of, what you paid and saved, and a way to go again. */
+async function historyPage() {
+  const saved = (() => { try { return JSON.parse(store.get('student') || 'null'); } catch { return null; } })();
+  app.innerHTML = `<section style="max-width:720px;margin:0 auto"><a class="linkbtn" href="/" style="padding-left:0">← Start a group</a><div id="hBody"></div></section>`;
+  const body = $('#hBody');
+  const show = async (token) => {
+    body.innerHTML = '<p class="mute" style="margin-top:20px">Loading your dinners…</p>';
+    let list;
+    try { list = await fetchHistory(token); } catch (e) { store.set('student', ''); return ask(); }
+    const done = list.filter((h) => h.status === 'settled');
+    const paid = done.reduce((t, h) => t + (h.mine?.paidPaise || 0), 0);
+    const savedP = done.reduce((t, h) => t + savedOf(h), 0);
+    const cash = done.reduce((t, h) => t + (h.mine?.rewardPaise || 0), 0);
+    const day = (h) => new Date((h.when?.date ? h.when.date + 'T12:00:00+05:30' : h.date));
+    body.innerHTML = `<div class="hist-head"><div><h1 style="margin:10px 0 4px">Your dinners</h1>
+        ${done.length ? `<div class="hist-saved num">${rs2(savedP)}</div><p class="small mute" style="margin:2px 0 0">saved eating out together</p>` : ''}</div></div>
+      ${done.length ? `<div class="hist-stats"><span><b>${done.length}</b> dinner${done.length > 1 ? 's' : ''}</span><span><b>${rs2(paid)}</b> paid through Swiggy</span>${cash ? `<span><b>${rs2(cash)}</b> back as Dine Cash</span>` : ''}</div>` : ''}
+      ${list.length ? list.map((h) => `<a class="hcard ${h.status}" href="/s/${esc(h.id)}">
+        <div class="hdate"><b>${day(h).getDate()}</b><span>${day(h).toLocaleDateString('en-IN', { month: 'short' })}</span></div>
+        <div><h3>${esc(h.venueName || h.title)}</h3>
+          <div class="meta">${esc(h.title)}${h.when?.time ? `, ${esc(/:/.test(h.when.time) && !/M$/.test(h.when.time) ? fmtTime(h.when.time) : h.when.time)}` : ''}${h.others.length ? `. With ${esc(andList(h.others))}` : ''}</div>
+          ${h.status === 'settled' ? `<div class="money"><span>You paid <b>${rs2(h.mine?.paidPaise || 0)}</b></span>${savedOf(h) ? `<span style="color:var(--ok)">Saved <b>${rs2(savedOf(h))}</b></span>` : ''}${h.mine?.coveredBy ? `<span class="mute">Covered by ${esc(h.mine.coveredBy)}</span>` : ''}</div>${h.myDishes.length ? `<div class="meta" style="margin-top:4px">You had ${esc(h.myDishes.slice(0, 4).join(', '))}</div>` : ''}` : '<div class="meta" style="margin-top:6px">Cancelled</div>'}
+          <div class="acts"><span class="btn sm" data-again="${esc(h.id)}">Plan again${h.others.length ? ' with them' : ''}</span></div>
+        </div></a>`).join('') : `<div class="panel empty" style="margin-top:16px"><div class="ill">🍽️</div><h2>No dinners yet</h2><p class="mute">Start a group, and every dinner you split shows up here with what you paid and saved.</p><a class="btn primary" href="/" style="margin-top:12px">Start a group</a></div>`}`;
+    for (const b of $$('[data-again]', body)) b.onclick = (e) => { e.preventDefault(); location.href = `/?again=${encodeURIComponent(b.dataset.again)}`; };
+  };
+  const ask = () => {
+    body.innerHTML = `<h1 style="margin:10px 0 4px">Your dinners</h1><p class="mute">Verify your college email to see the dinners you've split.</p><div class="panel" style="margin-top:14px"><div id="verify"></div></div>`;
+    verifyBlock($('#verify'), (t) => { if (t) show(t); });
+  };
+  if (saved?.studentToken) show(saved.studentToken); else ask();
 }
 
 function landing() {
@@ -104,12 +156,12 @@ function landing() {
       <h1>Eat out as a student group, for less.</h1>
       <p class="lede">Everyone verifies their college email and says what they can spend and eat. Group Dine finds the table that works for all of you. Then the whole table pays through Swiggy Dineout together: the restaurant's Dineout offer comes off, and a student group reward comes back.</p>
       <div class="panel" style="max-width:460px">
-        <label class="f" for="hn" style="margin-top:0">Your name</label><input id="hn" type="text" maxlength="30" autocomplete="given-name" placeholder="e.g. Satrajit">
-        <label class="f" for="ht">What's the plan?</label><input id="ht" type="text" maxlength="60" value="Dinner">
+        <div id="verify"></div>
+        <div id="nameBox"></div>
+        <label class="f" for="ht">What's the plan?</label><input id="ht" type="text" maxlength="60" value="Dinner"><p class="tiny" id="againNote" style="color:var(--orange-ink);margin-top:6px"></p>
         <label class="f">When?</label><div class="seg wrap" id="daySeg" role="radiogroup" aria-label="Day"></div>
         <div class="row" style="margin-top:8px;flex-wrap:nowrap"><select id="hTime" aria-label="Time"></select></div>
         ${config.mode === 'live' ? `<label class="f">Where?</label><div class="seg wrap" id="locSeg" role="radiogroup" aria-label="Where">${(config.locations || []).map((l) => `<button data-loc="${esc(l.id)}" class="${l.id === config.defaultLocation ? 'on' : ''}" role="radio">Near ${esc(l.label)}</button>`).join('')}<button data-loc="here" role="radio">Near me</button></div><p class="tiny faint" id="whereHelp" style="margin-top:6px"></p>` : ''}
-        <div id="verify" style="margin-top:18px"></div>
         <button class="btn primary block" id="go" style="margin-top:14px;height:50px" disabled>Start a group</button>
       </div>
       <p class="tiny faint" style="margin-top:12px">${config.mode === 'live' ? 'Live mode: real Swiggy Dineout restaurants.' : 'Demo mode: six made-up restaurants with full menus.'} Student verification and payments are simulated in this prototype.</p>
@@ -127,6 +179,7 @@ function landing() {
     </div>
   </section>`;
   let token = null, where = config.defaultLocation, place = null;
+  const againId = new URLSearchParams(location.search).get('again');
   // Day and time: the next 7 days, lunch and dinner times, at least an hour from now.
   const plan = { date: null, time: null };
   const times = []; for (let m = 11 * 60 + 30; m <= 22 * 60 + 30; m += 30) times.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
@@ -152,13 +205,19 @@ function landing() {
       $('#whereHelp').textContent = 'Restaurants near where you are now. Your exact location is rounded to about 1 km and never shown to the group.';
     }, () => { $('#whereHelp').textContent = 'Location is blocked. Allow it in your browser, or pick an area.'; }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
   };
-  verifyBlock($('#verify'), (t) => { token = t; $('#go').disabled = !t; loadHistory(t); });
+  let nf = null;
+  verifyBlock($('#verify'), async (t, st) => {
+    token = t; $('#go').disabled = !t; $('#nameBox').innerHTML = ''; nf = t ? nameField($('#nameBox'), st?.name, 'hn') : null;
+    await loadHistory(t);
+    const h = againId && (historyCache || []).find((x) => x.id === againId);
+    if (h && !$('#ht').dataset.again) { $('#ht').value = h.title; $('#ht').dataset.again = '1'; $('#againNote').innerHTML = h.others.length ? `Going again with ${esc(andList(h.others))}. You'll get a link to send them.` : ''; }
+  });
   $('#go').onclick = guard(() => withStudent(async () => {
-    const r = await api('POST', '/sessions', { hostName: $('#hn').value, title: $('#ht').value, studentToken: token, location: where === 'here' ? config.defaultLocation : where, place: where === 'here' ? place : null, date: plan.date, time: plan.time });
+    if (!nf?.get()) { nf?.edit('Add your name.'); return; }
+    const r = await api('POST', '/sessions', { hostName: nf.get(), title: $('#ht').value, studentToken: token, location: where === 'here' ? config.defaultLocation : where, place: where === 'here' ? place : null, date: plan.date, time: plan.time, again: againId || undefined });
     store.set('tok:' + r.sessionId, r.me.token);
     location.href = '/s/' + r.sessionId;
   }, landing));
-  $('#hn').focus();
 }
 
 // ---------------- session ----------------
@@ -203,13 +262,11 @@ async function joinScreen() {
     app.innerHTML = `<div class="panel empty"><div class="ill">🍽️</div><h2>This group doesn't exist</h2><p class="mute">Check the link with whoever sent it, or start your own.</p><a class="btn primary" href="/" style="margin-top:12px">Start a group</a></div>`;
     return;
   }
-  if (info.archived) {
-    app.innerHTML = `<div class="panel empty"><div class="ill">🍽️</div><h2>${info.endedAs === 'cancelled' ? `${esc(title)} was cancelled` : `${esc(title)} has finished`}</h2><p class="mute">Start a new group for your next meal.</p><a class="btn primary" href="/" style="margin-top:12px">Start a group</a></div>`;
-    return;
-  }
-  if (info.stage !== 'gather') {
-    // New people can't join a booked table, but a member on a new phone can get back in with their college email.
-    app.innerHTML = `<div class="panel" style="max-width:520px;margin:24px auto"><h2>${esc(title)} has already booked a table</h2><p class="mute">Joining closes once the table is booked. Already in this group on another phone? Verify your college email to get back in.</p><div id="verify" style="margin-top:14px"></div><button class="btn primary block" id="jb" style="margin-top:14px;height:50px" disabled>Get back in</button><a class="btn ghost block" href="/" style="margin-top:8px">Start a new group</a></div>`;
+  if (info.archived || info.stage !== 'gather') {
+    // New people can't join a booked or finished table, but a member on another phone can get back in (and see the summary).
+    const head = info.archived ? (info.endedAs === 'cancelled' ? `${esc(title)} was cancelled` : `${esc(title)} has finished`) : `${esc(title)} has already booked a table`;
+    const sub = info.archived ? 'Were you there? Verify your college email to see the summary.' : 'Joining closes once the table is booked. Already in this group on another phone? Verify your college email to get back in.';
+    app.innerHTML = `<div class="panel" style="max-width:520px;margin:24px auto"><h2>${head}</h2><p class="mute">${sub}</p><div id="verify" style="margin-top:14px"></div><button class="btn primary block" id="jb" style="margin-top:14px;height:50px" disabled>${info.archived ? 'See the summary' : 'Get back in'}</button><a class="btn ghost block" href="/" style="margin-top:8px">Start a new group</a></div>`;
     let tk = null;
     verifyBlock($('#verify'), (t) => { tk = t; $('#jb').disabled = !t; });
     $('#jb').onclick = guard(() => withStudent(async () => {
@@ -219,20 +276,23 @@ async function joinScreen() {
     }, joinScreen));
     return;
   }
+  const hostName = info.people?.find((p) => p.isHost)?.name;
   app.innerHTML = `<section class="hero" style="grid-template-columns:1fr"><div style="max-width:520px">
-    <h1>You're invited to ${esc(title)}.</h1>
-    <p class="lede">Verify your college email, then tell the group what you can eat and spend. Nobody sees your exact budget or your email.</p>
-    <div class="panel"><label class="f" for="jn" style="margin-top:0">Your name</label><input id="jn" type="text" maxlength="30" autocomplete="given-name"><div id="verify" style="margin-top:18px"></div><button class="btn primary block" id="jb" style="margin-top:14px;height:50px" disabled>Join the group</button></div>
+    <h1>${hostName ? `${esc(hostName)} invited you to ${esc(title)}.` : `You're invited to ${esc(title)}.`}</h1>
+    ${info.plan ? `<p class="planline" style="font-size:17px;margin-top:6px">${esc(fmtPlan(info.plan))}<span class="dot" aria-hidden="true"></span>${esc(info.plan.where || '')}</p>` : ''}
+    <p class="lede">Verify your college email, then say what you can eat and spend. Nobody sees your exact budget or your email.</p>
+    <div class="panel"><div id="verify"></div><div id="nameBox"></div><button class="btn primary block" id="jb" style="margin-top:14px;height:50px" disabled>Join the group</button></div>
   </div></section>`;
-  let token = null;
-  verifyBlock($('#verify'), (t) => { token = t; $('#jb').disabled = !t; });
+  let token = null, nf = null;
+  verifyBlock($('#verify'), (t, st) => { token = t; $('#jb').disabled = !t; $('#nameBox').innerHTML = ''; nf = t ? nameField($('#nameBox'), st?.name, 'jn') : null; });
   $('#jb').onclick = guard(() => withStudent(async () => {
-    const r = await api('POST', `/sessions/${SID}/join`, { name: $('#jn').value, studentToken: token });
+    let r;
+    try { r = await api('POST', `/sessions/${SID}/join`, { name: nf?.get() || '', studentToken: token }); }
+    catch (e) { if (e.status === 409 || e.status === 400) { nf?.edit(e.message); return; } throw e; }
     store.set('tok:' + SID, r.me.token);
     if (r.rejoined) toast("You're already in this group, so we signed you back in.");
     session(SID);
   }, joinScreen));
-  $('#jn').focus();
 }
 
 function buildShell() {
@@ -298,10 +358,53 @@ function renderPlan() {
 function renderEnded() {
   const el = $('#ended');
   if (!V.archived) { el.innerHTML = ''; return; }
+  if (V.endedAs === 'settled' && V.bill) { el.innerHTML = receiptHtml(); bindReceipt(); return; }
   const cancelled = V.endedAs === 'cancelled';
   el.innerHTML = `<div class="panel ended"><h2>${cancelled ? 'This plan was cancelled' : 'All done. This group is in your history.'}</h2>
     <p class="mute small" style="margin-top:6px">${cancelled ? `${esc(V.title)} won't go ahead.${V.booking?.mode === 'live' ? ' If a real table was booked, cancel it in the Swiggy app.' : ''}` : `Everyone paid their share and the restaurant was paid once through Swiggy. What you ate is remembered, so next time's picks start from it.`}</p>
-    <div class="row" style="margin-top:14px"><a class="btn primary" href="/">Start a new group</a><a class="btn" href="/#history">See past groups</a></div></div>`;
+    <div class="row" style="margin-top:14px"><a class="btn primary" href="/">Start a new group</a><a class="btn" href="/history">Your dinners</a></div></div>`;
+}
+
+/** The finished dinner, from this person's side: what they paid, saved and got back, and what they had. */
+function receiptHtml() {
+  const st = V.bill.settlement, me = st.perPerson.find((p) => p.id === V.me.id) || { payPaise: 0, discountPaise: 0, lines: [] };
+  const reward = V.rewards?.released ? V.rewards.perPerson?.find((p) => p.id === V.me.id)?.rewardPaise || 0 : 0;
+  const saved = me.discountPaise + reward;
+  const b = V.booking || {};
+  const when = b.dateStr ? `${new Date(b.dateStr + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${b.displayTime}` : '';
+  const pay = V.payments[V.me.id] || {};
+  const coveredBy = pay.coveredBy ? V.people.find((p) => p.id === pay.coveredBy)?.name : null;
+  return `<article class="receipt">
+    <header><span class="tick" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+      <div><h2>Dinner's paid for</h2><p class="small mute">${esc(b.venueName || '')}${when ? `<span class="dot" aria-hidden="true"></span>${esc(when)}` : ''}<span class="dot" aria-hidden="true"></span>${V.people.length} people</p></div></header>
+    <div class="rc-me">
+      <p class="small mute" style="margin:0">${coveredBy ? `${esc(coveredBy)} covered your share` : me.payPaise ? 'You paid' : 'Your share'}</p>
+      <b class="rc-big num">${rs2(me.payPaise)}</b>
+      ${me.discountPaise || reward ? `<div class="rc-rows">
+        ${me.discountPaise ? `<div><span>Your part of the Dineout Pay offer</span><b style="color:var(--ok)">−${rs2(me.discountPaise)}</b></div>` : ''}
+        ${reward ? `<div><span>Student group reward, as Dine Cash</span><b style="color:var(--ok)">+${rs2(reward)}</b></div>` : ''}
+        <div class="rc-total"><span>You saved</span><b>${rs2(saved)}</b></div></div>` : ''}
+      ${me.lines.length ? `<p class="small" style="margin-top:12px"><span class="mute">You had</span> ${esc(me.lines.map((l) => l.name + (l.sharedWith ? ` (shared by ${l.sharedWith + 1})` : '')).join(', '))}</p>` : ''}
+    </div>
+    <div class="rc-table">
+      <div class="rc-faces">${V.people.map((p) => `<span title="${esc(p.name)}">${av(p, 's')}</span>`).join('')}</div>
+      <p class="small mute">${rs2(st.billToPayPaise)} paid to ${esc(b.venueName || 'the restaurant')} in one Swiggy payment, from everyone's own share. Nobody fronted the bill.${V.settlement?.ref ? ` Ref ${esc(V.settlement.ref)} (demo).` : ''}</p>
+    </div>
+    <div class="rc-actions">
+      <a class="btn primary" href="/?again=${esc(V.id)}">Plan the next one</a>
+      <button class="btn" id="rcShare">Share</button>
+      <a class="btn ghost" href="/history">Your dinners</a>
+    </div>
+  </article>`;
+}
+function bindReceipt() {
+  const b = $('#rcShare');
+  if (!b) return;
+  const st = V.bill.settlement, me = st.perPerson.find((p) => p.id === V.me.id);
+  const reward = V.rewards?.released ? V.rewards.perPerson?.find((p) => p.id === V.me.id)?.rewardPaise || 0 : 0;
+  const saved = (me?.discountPaise || 0) + reward;
+  const text = `We just ate at ${V.booking?.venueName || 'a restaurant'} and split it on Group Dine. Everyone paid their own share through Swiggy${saved ? `, and I saved ${rs2(saved)}` : ''}.`;
+  b.onclick = () => navigator.share ? navigator.share({ text }).catch(() => {}) : window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 }
 
 function renderSteps() {
@@ -316,9 +419,10 @@ function renderShare() {
   if (V.stage !== 'gather') { el.style.display = 'none'; return; }
   el.style.display = '';
   const link = `${location.origin}/join/${V.id}`;
-  if (el.dataset.link === link) return;
-  el.dataset.link = link;
-  el.innerHTML = `<h2>Invite your group</h2><div class="invite"><img class="qr" alt="QR code for the invite link" src="/api/qr?text=${encodeURIComponent(link)}"><div class="grow stack"><div class="link">${esc(link)}</div><div class="row"><button id="cp" class="btn sm">Copy link</button>${navigator.share ? '<button id="sh" class="btn sm">Share</button>' : ''}</div></div></div>
+  const againLine = V.again?.names?.length ? `<p class="small" style="margin:0 0 10px">Last time: <b>${esc(andList(V.again.names))}</b>. <a href="https://wa.me/?text=${encodeURIComponent(`Same again? Join ${V.title} on Group Dine: ${link}`)}" target="_blank" rel="noopener">Send them the link</a></p>` : '';
+  if (el.dataset.link === link + againLine) return;
+  el.dataset.link = link + againLine;
+  el.innerHTML = `<h2>Invite your group</h2>${againLine}<div class="invite"><img class="qr" alt="QR code for the invite link" src="/api/qr?text=${encodeURIComponent(link)}"><div class="grow stack"><div class="link">${esc(link)}</div><div class="row"><button id="cp" class="btn sm">Copy link</button>${navigator.share ? '<button id="sh" class="btn sm">Share</button>' : ''}</div></div></div>
   ${location.hostname === 'localhost' ? '<p class="tiny faint" style="margin-top:10px">Phones can\'t open localhost. Open this page using your computer\'s Wi-Fi IP address instead, then share.</p>' : ''}`;
   $('#cp').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Link copied'); } catch { toast('Select the link and copy it'); } };
   if ($('#sh')) $('#sh').onclick = () => navigator.share({ title: V.title, url: link }).catch(() => {});
@@ -817,8 +921,10 @@ function renderSettle() {
   const venue = V.selected?.venue || {};
   const g = V.bill.groupOffer;
   const name = (id) => V.people.find((x) => x.id === id)?.name || '';
-  el.innerHTML = `
-    ${V.settlement ? `<div class="confirm"><span class="tick" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><h2>Paid to ${esc(V.booking.venueName)}</h2><p class="mute small">${rs2(V.settlement.paidPaise)} through Swiggy Dineout Pay, in one payment. Ref ${esc(V.settlement.ref)} (demo).</p></div></div>` : ''}
+  const waitingFor = V.people.filter((p) => V.payments[p.id]?.status === 'due');
+  const nudge = (p) => `https://wa.me/?text=${encodeURIComponent(`${p.name}, your share for ${V.title} is ${rs2(V.payments[p.id].amountPaise)}. Pay it in Group Dine so Swiggy can pay the restaurant: ${location.origin}/s/${V.id}`)}`;
+  const html = `
+    ${V.settlement && !V.archived ? `<div class="confirm"><span class="tick" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><h2>Paid to ${esc(V.booking.venueName)}</h2><p class="mute small">${rs2(V.settlement.paidPaise)} through Swiggy Dineout Pay, in one payment. Ref ${esc(V.settlement.ref)} (demo).</p></div></div>` : ''}
     <div class="stack-card">
       <div class="row between"><h2>Your table's price</h2><span class="pill ok">${V.captured.verifiedStudents} verified students</span></div>
       <div class="stack-row"><span>Restaurant bill</span><b>${rs2(st.billTotalPaise)}</b></div>
@@ -833,7 +939,8 @@ function renderSettle() {
     ${V.me.isHost && !V.settlement && (V.bill.checks || []).length ? `<div class="switch compact warn">${V.bill.checks.map((t) => `<p class="small">${esc(t)}</p>`).join('')}${nobodyPaid ? '<p class="small">Something wrong? <button class="linkbtn" id="reopen">Reopen the bill</button> before anyone pays.</p>' : ''}</div>` : V.me.isHost && !V.settlement && nobodyPaid ? '<p class="small mute">Something wrong? <button class="linkbtn" id="reopen">Reopen the bill</button> before anyone pays.</p>' : ''}
     ${mine && myPay && myPay.status === 'nothing' ? `<div class="panel mypay"><p class="small mute" style="margin:0">Your share</p><b class="num" style="font-size:40px;line-height:1">₹0</b><p class="small mute" style="margin-top:8px">You didn't add any dishes, so there's nothing for you to pay. If that's wrong, ask ${esc(V.people.find((p) => p.isHost)?.name || 'the host')} to reopen the bill.</p></div>` : ''}
     ${mine && myPay && myPay.status !== 'nothing' ? `<div class="panel mypay"><div class="row between" style="align-items:flex-end"><div><p class="small mute" style="margin:0">Your share</p><b class="num" style="font-size:40px;line-height:1">${rs2(mine.payPaise)}</b>${mine.discountPaise ? `<p class="small" style="color:var(--ok);margin:4px 0 0">You save ${rs2(mine.discountPaise)}</p>` : ''}</div>${myPay.status === 'paid' ? '<span class="pill ok">Paid</span>' : ''}</div>
-      ${myPay.status !== 'paid' ? `<button class="btn primary block" id="payMine" style="margin-top:14px;height:54px;font-size:17px">Pay ${rs2(mine.payPaise)} with UPI</button><p class="tiny faint" style="text-align:center;margin-top:6px">Demo payment. Nothing is charged in this prototype.</p>` : `<p class="tiny faint" style="margin-top:8px">Paid, ref ${esc(myPay.ref)}.</p>`}</div>` : ''}
+      ${myPay.status !== 'paid' ? `<button class="btn primary block" id="payMine" style="margin-top:14px;height:54px;font-size:17px">Pay ${rs2(mine.payPaise)} with UPI</button><p class="tiny faint" style="text-align:center;margin-top:6px">Demo payment. Nothing is charged in this prototype.</p>`
+        : `<p class="small" style="margin-top:10px">${myPay.coveredBy ? `${esc(V.people.find((p) => p.id === myPay.coveredBy)?.name || 'The host')} covered this for you.` : `Paid, ref ${esc(myPay.ref)}.`}${!V.settlement && waitingFor.length ? ` Waiting for <b>${esc(andList(waitingFor.map((p) => p.name)))}</b>. Swiggy pays the restaurant as soon as everyone has paid.` : ''}</p>${!V.settlement && waitingFor.length ? `<div class="row" style="margin-top:8px;gap:6px">${waitingFor.map((p) => `<a class="btn sm" target="_blank" rel="noopener" href="${nudge(p)}">Remind ${esc(p.name)}</a>`).join('')}</div>` : ''}`}</div>` : ''}
     <div class="panel"><div class="row between"><h2>Everyone's share</h2><span class="pill ${paid === total ? 'ok' : 'plain'}">${paid}/${total} paid</span></div>
       <p class="small mute">${V.settlement ? 'Everyone paid their own share. Nobody fronted the bill.' : 'Swiggy pays the restaurant as soon as everyone has paid their share.'}</p>
       <table class="tbl" style="margin-top:8px"><thead><tr><th>Person</th><th class="n hide-s">Share of bill</th><th class="n hide-s">Offer</th><th class="n">Pays</th><th class="n"></th></tr></thead><tbody>
@@ -841,6 +948,8 @@ function renderSettle() {
       </tbody><tfoot><tr><td>Total</td><td class="n hide-s">${rs2(st.billTotalPaise)}</td><td class="n hide-s">${st.discountPaise ? '−' + rs2(st.discountPaise) : ''}</td><td class="n">${rs2(st.payTotalPaise)}</td><td class="n"><span class="pill ${st.payTotalPaise === st.billToPayPaise ? 'ok' : 'bad'}">${st.payTotalPaise === st.billToPayPaise ? 'Adds up' : 'Mismatch'}</span></td></tr></tfoot></table></div>
     ${renderRewards()}
     ${V.me.isHost ? renderCaptured() : ''}`;
+  // A finished dinner leads with the receipt above; the full breakdown folds away.
+  el.innerHTML = V.archived ? `<details class="panel" data-k="full"><summary>Full breakdown: everyone's share</summary><div class="stack" style="gap:16px;margin-top:12px">${html}</div></details>` : html;
   for (const b of $$('[data-cover]', el)) b.onclick = guard(async () => {
     if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Pay their share?'; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = 'Cover'; } }, 4000); return; }
     V = await api('POST', `/sessions/${SID}/cover`, { personId: b.dataset.cover }, SID); render();

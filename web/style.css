@@ -311,3 +311,42 @@ dialog.viewer::backdrop{background:rgba(10,12,18,.75)}
 .qty b{min-width:20px;text-align:center;font-size:17px}
 .qty .btn{width:40px;padding:0;justify-content:center}
 .splitbox{margin-top:16px;padding-top:4px;border-top:1px solid var(--line)}
+
+.asname{margin:14px 0 0;font-size:16px;color:var(--ink-2)}
+.asname b{color:var(--ink)}
+
+/* finished dinner: a paper receipt, torn along a perforation between "you" and "the table" */
+.receipt{background:var(--paper);border-radius:var(--r-panel);box-shadow:0 1px 0 var(--line),0 12px 32px -18px rgba(20,22,30,.35);overflow:hidden}
+.receipt header{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center;padding:20px 20px 0}
+.receipt header .tick{width:44px;height:44px;border-radius:50%;background:var(--ok);display:grid;place-items:center;animation:pop .5s cubic-bezier(.2,.9,.3,1.4)}
+.receipt header h2{margin:0}
+.receipt header p{margin:2px 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.receipt .dot,.planline .dot{display:inline-block;width:4px;height:4px;border-radius:50%;background:var(--ink-3)}
+.rc-me{padding:18px 20px 22px}
+.rc-big{display:block;font:800 52px/1 var(--display);letter-spacing:-.02em;margin-top:4px}
+.rc-rows{margin-top:14px;display:grid;gap:6px}
+.rc-rows div{display:flex;justify-content:space-between;gap:12px;font-size:15px}
+.rc-rows span{color:var(--ink-2)}
+.rc-rows .rc-total{border-top:1px solid var(--line);padding-top:8px;font-weight:700}
+.rc-rows .rc-total b{color:var(--ok);font:800 20px/1.2 var(--display)}
+.rc-table{position:relative;padding:22px 20px 6px;border-top:2px dashed var(--line-2)}
+.rc-table::before,.rc-table::after{content:"";position:absolute;top:-12px;width:22px;height:22px;border-radius:50%;background:var(--surface)}
+.rc-table::before{left:-11px}.rc-table::after{right:-11px}
+.rc-faces{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.rc-actions{display:flex;flex-wrap:wrap;gap:8px;padding:12px 20px 20px}
+.rc-actions .btn.primary{flex:1 1 180px;justify-content:center}
+
+/* history */
+.hist-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:8px 0 18px}
+.hist-saved{font:800 44px/1 var(--display);letter-spacing:-.02em;color:var(--ok)}
+.hist-stats{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--ink-2);font-size:15px;margin-top:8px}
+.hist-stats b{color:var(--ink)}
+.hcard{display:grid;grid-template-columns:56px minmax(0,1fr);gap:14px;padding:16px;background:var(--paper);border-radius:18px;margin-top:10px;text-decoration:none;color:inherit;border:1px solid var(--line)}
+.hcard:hover{border-color:var(--line-2)}
+.hcard.cancelled{opacity:.7}
+.hdate{display:grid;place-items:center;align-content:center;background:var(--surface);border-radius:14px;height:56px;line-height:1}
+.hdate b{font:800 22px/1 var(--display)}.hdate span{font-size:12px;font-weight:700;color:var(--ink-2);text-transform:none;margin-top:3px}
+.hcard h3{margin:0;font-size:17px;overflow-wrap:anywhere}
+.hcard .meta{color:var(--ink-2);font-size:14px;margin-top:2px}
+.hcard .money{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:14.5px}
+.hcard .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}

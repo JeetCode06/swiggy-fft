@@ -301,6 +301,7 @@ function view(s, req) {
     location: s.location ? { id: s.location, label: locationFor(s.location)?.label } : null,
     plan: s.plan ? { date: s.plan.date, time: s.plan.time, where: s.plan.place ? 'Near the host' : (live ? locationFor(s.location)?.label : 'Demo restaurants') } : null,
     orders: s.orders || [],
+    again: me?.isHost && s.stage === 'gather' ? s.again || null : null,
     menuForBill: billMenu(s),
     pickProblem: s.selectedVenueId && selected && !selected.feasible && s.stage === 'gather' ? selected.blockers.map((b) => `${b.name}: ${b.reason}`) : null,
     unlock: !solution.ranked.length && solution.rejected.length && s.stage === 'gather' ? unlockHints(people, venuePool(s), solution) : [],
@@ -396,12 +397,23 @@ function archive(s, status) {
       perPerson[p.student.key] = sel?.perPerson.find((x) => x.personId === p.id)?.meal.items.map((i) => i.name) || [];
     }
   }
+  // What each person paid, saved and got back, so their history can show it.
+  const mine = {};
+  const st = s.bill?.settlement;
+  for (const p of s.people) {
+    if (!p.student) continue;
+    const pp = st?.perPerson.find((x) => x.id === p.id);
+    const rw = s.rewards?.released ? s.rewards.perPerson?.find((x) => x.id === p.id)?.rewardPaise || 0 : 0;
+    mine[p.student.key] = { paidPaise: pp?.payPaise || 0, savedPaise: pp?.discountPaise || 0, rewardPaise: rw, coveredBy: s.payments?.[p.id]?.coveredBy ? s.people.find((x) => x.id === s.payments[p.id].coveredBy)?.name || null : null };
+  }
   addHistory({
     id: s.id, title: s.title, status, date: Date.now(),
-    venueId: venue?.id || s.booking?.venueId || null, venueName: s.booking?.venueName || null, cuisines: venue?.cuisines || [],
+    venueId: venue?.id || s.booking?.venueId || null, venueName: s.booking?.venueName || null, cuisines: venue?.cuisines || [], area: venue?.area || null,
+    when: s.booking ? { date: s.booking.dateStr, time: s.booking.displayTime } : s.plan ? { date: s.plan.date, time: s.plan.time } : null,
     members: s.people.filter((p) => p.student).map((p) => ({ key: p.student.key, name: p.name })),
     dishes: [...new Set(items.map((i) => i.name))],
     perPerson,
+    mine,
     paidPaise: s.settlement?.paidPaise || 0,
     rewardPaise: s.rewards?.released ? s.rewards.totalPaise : 0,
   });
@@ -463,15 +475,21 @@ async function api(req, res, u) {
   if ((r = m('GET', /^\/api\/history$/))) {
     const st = studentFor(req.headers['x-student']);
     if (!st) throw new HttpError(401, 'Verify first');
-    return send(res, 200, historyFor(st.emailHash).slice(0, 20).map((h) => ({ id: h.id, title: h.title, status: h.status, date: h.date, venueName: h.venueName, names: h.members.map((m) => m.name), paidPaise: h.paidPaise, rewardPaise: h.rewardPaise, myDishes: h.perPerson?.[st.emailHash] || [] })));
+    return send(res, 200, historyFor(st.emailHash).slice(0, 50).map((h) => ({
+      id: h.id, title: h.title, status: h.status, date: h.date, when: h.when || null, venueName: h.venueName, area: h.area || null, cuisines: h.cuisines || [],
+      names: h.members.map((m) => m.name), others: h.members.filter((m) => m.key !== st.emailHash).map((m) => m.name),
+      paidPaise: h.paidPaise, rewardPaise: h.rewardPaise,
+      mine: h.mine?.[st.emailHash] || null,
+      myDishes: h.perPerson?.[st.emailHash] || [],
+    })));
   }
 
   if ((r = m('POST', /^\/api\/sessions$/))) {
     const b = await readBody(req);
-    const name = String(b.hostName || '').trim().slice(0, 30);
-    if (!name) throw new HttpError(400, 'Your name is required');
     const student = studentFor(b.studentToken);
     if (!student) throw new HttpError(403, 'Verify your college email first');
+    const name = (String(b.hostName || '').trim() || student.name?.first || '').slice(0, 30);
+    if (!name) throw new HttpError(400, 'Your name is required');
     // No date or time given: 8 pm today, or tomorrow if that's too soon.
     const plan = parsePlan(b.date || b.time ? b : { ...b, date: planEpoch({ date: istDate(0), time: '20:00' }) * 1000 > Date.now() + 30 * 60e3 ? istDate(0) : istDate(1), time: '20:00' });
     if (plan.place && !live) plan.place = null; // demo restaurants don't move
@@ -492,6 +510,7 @@ async function api(req, res, u) {
       location: live ? (LOCATIONS[b.location] ? b.location : DEFAULT_LOCATION) : null,
       plan,
       orders: [],
+      again: (() => { const h = b.again && historyFor(student.emailHash).find((x) => x.id === String(b.again)); return h ? { title: h.title, names: h.members.filter((m) => m.key !== student.emailHash).map((m) => m.name) } : null; })(),
       createdAt: Date.now(),
     });
     return send(res, 201, { sessionId: s.id, me: { id: host.id, token: host.token } });
@@ -547,18 +566,23 @@ async function api(req, res, u) {
 
     if (req.method !== 'POST' && req.method !== 'PUT') throw new HttpError(405, 'Method not allowed');
     const b = await readBody(req);
-    if (s.archived && action !== 'pay') throw new HttpError(409, s.endedAs === 'cancelled' ? 'This plan was cancelled. Start a new group.' : 'This group is finished. Start a new group.');
+    if (s.archived && action !== 'pay' && action !== 'join') throw new HttpError(409, s.endedAs === 'cancelled' ? 'This plan was cancelled. Start a new group.' : 'This group is finished. Start a new group.');
 
     if (action === 'join') {
-      const name = String(b.name || '').trim().slice(0, 30);
       const student = studentFor(b.studentToken);
       if (!student) throw new HttpError(403, 'Verify your college email first');
-      // Same verified email again (new phone, cleared browser): sign them back in as themselves, no duplicate.
+      // Same verified email again (new phone, cleared browser, or opening a past dinner): sign them back in as themselves.
       const already = s.people.find((x) => x.student?.key === student.emailHash);
       if (already) return send(res, 200, { me: { id: already.id, token: already.token }, rejoined: true });
+      if (s.archived) throw new HttpError(409, s.endedAs === 'cancelled' ? 'This plan was cancelled. Start a new group.' : 'This group is finished. Start a new group.');
       if (s.stage !== 'gather') throw new HttpError(409, 'This group has already booked its table');
+      const typed = String(b.name || '').trim().slice(0, 30);
+      let name = typed || student.name?.first || '';
       if (!name) throw new HttpError(400, 'Your name is required');
-      if (s.people.some((x) => x.name.trim().toLowerCase() === name.toLowerCase())) { const nice = name[0].toUpperCase() + name.slice(1); throw new HttpError(409, `Someone called ${nice} is already in this group. Add your surname initial, like ${nice} B.`); }
+      const taken = (n) => s.people.some((x) => x.name.trim().toLowerCase() === n.toLowerCase());
+      // Two Anweshas: use the surname initial from the email if we have it, so nobody has to type anything.
+      if (taken(name) && !typed && student.name?.initial) name = `${name} ${student.name.initial}`;
+      if (taken(name)) { const nice = name[0].toUpperCase() + name.slice(1); throw new HttpError(409, `Someone called ${nice} is already in this group. Add your surname initial, like ${nice} B.`); }
       if (s.people.length >= 20) throw new HttpError(409, 'Dineout bookings take at most 20 guests');
       const p = { id: rid(3), name, token: token(), isHost: false, joinedAt: Date.now(), student: { institution: student.institution, masked: student.masked, key: student.emailHash, at: student.at } };
       s.people.push(p);
@@ -870,7 +894,7 @@ async function api(req, res, u) {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png' };
 function serveStatic(req, res, u) {
   let rel = decodeURIComponent(u.pathname);
-  if (/^\/(join|s)\/[a-f0-9]+/.test(rel) || rel === '/') rel = '/index.html';
+  if (/^\/(join|s)\/[a-f0-9]+/.test(rel) || rel === '/' || rel === '/history') rel = '/index.html';
   const base = rel.startsWith('/src/') ? ROOT : path.join(ROOT, 'web');
   const file = path.normalize(path.join(base, rel));
   const allowed = rel.startsWith('/src/') ? path.join(ROOT, 'src') : path.join(ROOT, 'web');

@@ -15,6 +15,20 @@ const challenges = new Map(); // id -> { emailHash, domain, code, exp, tries }
 const hash = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 24);
 const mask = (email) => { const [u, d] = email.split('@'); return `${u.slice(0, 2)}${'•'.repeat(Math.max(1, u.length - 2))}@${d}`; };
 
+/**
+ * A display name from the email's first part, so people don't have to type one.
+ * NIT Calicut emails look like "satrajit_b250485cs@nitc.ac.in": the name, then the roll number.
+ * "anwesha.dutta@x.edu" -> { first: "Anwesha", initial: "D" }. A bare roll number gives null.
+ */
+export function nameFromEmail(email) {
+  const local = String(email || '').trim().toLowerCase().split('@')[0] || '';
+  const words = local.split(/[._+\-]+/).filter((w) => /^[a-z]+$/.test(w)); // drop roll numbers and anything with digits
+  const at = words.findIndex((w) => w.length >= 2);
+  if (at < 0) return null;
+  const cap = (w) => w[0].toUpperCase() + w.slice(1);
+  return { first: cap(words[at]).slice(0, 24), initial: words[at + 1] ? words[at + 1][0].toUpperCase() : null };
+}
+
 export function institutionFor(domain) {
   return NAMES[domain] || domain;
 }
@@ -36,7 +50,7 @@ export function startVerification(email) {
   }
   const id = crypto.randomBytes(9).toString('base64url');
   const code = String(crypto.randomInt(100000, 1000000));
-  challenges.set(id, { emailHash: hash(email.trim().toLowerCase()), masked: mask(email.trim().toLowerCase()), domain, code, exp: Date.now() + CODE_TTL, tries: 0 });
+  challenges.set(id, { emailHash: hash(email.trim().toLowerCase()), masked: mask(email.trim().toLowerCase()), name: nameFromEmail(email), domain, code, exp: Date.now() + CODE_TTL, tries: 0 });
   return { challengeId: id, domain, institution: institutionFor(domain), demoCode: code };
 }
 
@@ -49,8 +63,8 @@ export function confirmVerification(challengeId, code) {
   if (String(code || '').trim() !== c.code) fail('That code is not right. Check it and try again.');
   challenges.delete(challengeId);
   const studentToken = crypto.randomBytes(18).toString('base64url');
-  putStudent(studentToken, { emailHash: c.emailHash, domain: c.domain, institution: institutionFor(c.domain), masked: c.masked, at: Date.now() });
-  return { studentToken, institution: institutionFor(c.domain), masked: c.masked };
+  putStudent(studentToken, { emailHash: c.emailHash, domain: c.domain, institution: institutionFor(c.domain), masked: c.masked, name: c.name, at: Date.now() });
+  return { studentToken, institution: institutionFor(c.domain), masked: c.masked, name: c.name?.first || null };
 }
 
 /** The verified student behind a token, or null. Kept in data/sessions.json (git-ignored). */

@@ -8,7 +8,7 @@ A group-dining layer on Swiggy Dineout for college students, built for Swiggy Fo
 
 **Host:** the same, plus: sets the **date, time and place** when creating the group, makes the **final pick** once everyone has chosen, books the table, and enters the total from the restaurant's bill to split it.
 
-1. **Verify.** Every member verifies a college email to join. Each occasion turns the table into verified Swiggy student users. Two people can't join under the same name (they're asked to add a surname initial).
+1. **Verify.** Every member verifies a college email to join. Each occasion turns the table into verified Swiggy student users. Nobody types a name: it comes from the email ("satrajit_b250485cs@nitc.ac.in" appears as Satrajit), with a Change link. Only a bare roll number asks for one. A second Anwesha gets her surname initial from her email ("Anwesha B"), or is asked for one.
 2. **Plan.** The host picks a day (next 7 days), a time and where: near NIT Calicut or near where they are (browser location, rounded to ~1 km). Restaurants show whether a table is free at that time, and booking starts on the closest free time. The host can move the plan until the table is booked.
 3. **Choose.** Everyone enters budget, diet (veg, egg, Jain, eats anything, non-veg only), cravings and dishes. A deterministic engine ranks restaurants that work for everyone and shows what each person could order. Budgets and diets are hard rules.
    Everyone marks places **works for me** or **not for me**. Votes are advice: they move places up or down and show who said what, but never hide a place. **The host makes the final pick** once everyone has chosen (and is asked to confirm if someone said no to it).
@@ -17,7 +17,9 @@ A group-dining layer on Swiggy Dineout for college students, built for Swiggy Fo
 4. **Book.** A Dineout reservation for the table (times already past, or under 30 minutes away, are never offered). Anyone can tap **I can't make it** until the bill is split; the host can **cancel the plan**, **nudge** someone who hasn't chosen (WhatsApp link) or **remove** them so the group isn't stuck. Opening the link on a new phone with the same college email signs you back in.
 5. **After the meal, everyone adds what they had.** Each person adds their own dishes: picked from the restaurant's Swiggy menu when there is one (the price fills in), or typed with the price from the menu or bill. Shared a dish? Tap who with, and only one person adds it (the app warns if you try to add a dish someone already shared with you). Everyone sees the table's bill live and taps **That's everything I had**.
 6. **Pay together.** The host enters the total printed on the restaurant's bill and splits it (by what each had, or equally). Tax and charges are shared in proportion to each person's food. Swiggy settles the restaurant in **one Dineout Pay payment**, and each member pays only their own share into it. Sanity checks: the host is warned if the bill is far above the dishes added (a missed dish?), someone with no dishes pays nothing (never a negative amount), and the host can **reopen** the bill until anyone pays. Dishes always come from what each person added, so nobody can be charged for a dish they didn't add or share.
-7. **Reward.** If someone can't pay (phone died), the host can **cover** their share. When everyone has paid, a **student group reward** (a % of what each person actually paid through Swiggy) comes back as Dine Cash. The group then moves to **history** (read-only summary, "Start a new group").
+7. **Reward.** If someone can't pay (phone died), the host can **cover** their share. Once you've paid, you see who's still due, with a **Remind** button (WhatsApp) for each. When everyone has paid, a **student group reward** (a % of what each person actually paid through Swiggy) comes back as Dine Cash.
+   Each person then gets a **receipt**: what they paid, their part of the Dineout offer and the reward, what they had, and that the restaurant was paid once from everyone's own share. From there: **Plan the next one** (same group, the invite reminds you who came), **Share**, or **Your dinners**.
+   **Your dinners** (`/history`) lists every dinner you were part of, with what you paid and saved, totals across all of them, and "Plan again with them". Past dinners open on any phone after verifying the same college email.
 8. **Memory.** What each person ate is remembered, so the next time they verify they get "From your last dinner" suggestions, and groups that ate together before see where they went.
 
 **Why a padded bill can't farm rewards.** The reward is a few percent of money that actually reached the restaurant through Swiggy. Inflating the bill means really paying the restaurant more, which always costs more than the extra reward. No photo checks are needed.
@@ -29,7 +31,7 @@ A group-dining layer on Swiggy Dineout for college students, built for Swiggy Fo
 ```
 npm install
 npm start          # http://localhost:3000
-npm test           # 64 tests
+npm test           # 66 tests
 ```
 
 Fonts are bundled in `web/fonts`, so the demo works with no internet.
