@@ -106,10 +106,11 @@ function landing() {
       <div class="panel" style="max-width:460px">
         <label class="f" for="hn" style="margin-top:0">Your name</label><input id="hn" type="text" maxlength="30" autocomplete="given-name" placeholder="e.g. Satrajit">
         <label class="f" for="ht">What's the plan?</label><input id="ht" type="text" maxlength="60" value="Friday dinner">
+        ${config.mode === 'live' && config.locations?.length > 1 ? `<label class="f">Where are you eating?</label><div class="seg" id="locSeg">${config.locations.map((l) => `<button data-loc="${esc(l.id)}" class="${l.id === config.defaultLocation ? 'on' : ''}">${esc(l.label)}</button>`).join('')}</div>` : ''}
         <div id="verify" style="margin-top:18px"></div>
         <button class="btn primary block" id="go" style="margin-top:14px;height:50px" disabled>Start a group</button>
       </div>
-      <p class="tiny faint" style="margin-top:12px">${config.mode === 'live' ? 'Live mode: real Swiggy Dineout restaurants near NIT Calicut.' : 'Demo mode: six made-up restaurants with full menus.'} Student verification and payments are simulated in this prototype.</p>
+      <p class="tiny faint" style="margin-top:12px">${config.mode === 'live' ? `Live mode: real Swiggy Dineout restaurants near <span id="whereNote">${esc((config.locations || []).find((x) => x.id === config.defaultLocation)?.label || 'you')}</span>.` : 'Demo mode: six made-up restaurants with full menus.'} Student verification and payments are simulated in this prototype.</p>
       <div id="history" style="max-width:460px"></div>
     </div>
     <div class="demo" aria-hidden="true">
@@ -123,10 +124,12 @@ function landing() {
       </div>
     </div>
   </section>`;
-  let token = null;
+  let token = null, where = config.defaultLocation;
+  const whereNote = () => { const l = (config.locations || []).find((x) => x.id === where); const n = $('#whereNote'); if (n && l) n.textContent = l.label; };
+  for (const b of $$('#locSeg [data-loc]')) b.onclick = () => { where = b.dataset.loc; whereNote(); for (const x of $$('#locSeg [data-loc]')) x.classList.toggle('on', x === b); };
   verifyBlock($('#verify'), (t) => { token = t; $('#go').disabled = !t; loadHistory(t); });
   $('#go').onclick = guard(() => withStudent(async () => {
-    const r = await api('POST', '/sessions', { hostName: $('#hn').value, title: $('#ht').value, studentToken: token });
+    const r = await api('POST', '/sessions', { hostName: $('#hn').value, title: $('#ht').value, studentToken: token, location: where });
     store.set('tok:' + r.sessionId, r.me.token);
     location.href = '/s/' + r.sessionId;
   }, landing));
@@ -134,7 +137,7 @@ function landing() {
 }
 
 // ---------------- session ----------------
-let SID, V = null;
+let SID, V = null, gone = false; // gone: we left or were removed, so stop live updates
 
 async function session(sid) {
   SID = sid;
@@ -149,11 +152,16 @@ async function session(sid) {
   // Live updates: server-sent events, plus a light poll in case a proxy or a sleeping phone drops them.
   let last = Date.now(), busy = false;
   const refresh = async () => {
-    if (busy) return;
+    if (busy || gone) return;
     busy = true;
     try {
       const next = await api('GET', `/sessions/${sid}`, null, sid);
       last = Date.now();
+      if (!next.me) { // the host removed us (or we left in another tab)
+        gone = true; es.close(); store.set('tok:' + sid, '');
+        app.innerHTML = `<div class="panel empty"><div class="ill">👋</div><h2>You're no longer in ${esc(next.title)}</h2><p class="mute">The host took you off this plan. If that was a mistake, ask them to send the link again.</p><a class="btn primary" href="/" style="margin-top:12px">Start a new group</a></div>`;
+        return;
+      }
       if (JSON.stringify(next) !== JSON.stringify(V)) { V = next; render(); } // no flicker when nothing changed
     } catch { /* next try */ } finally { busy = false; }
   };
@@ -165,8 +173,27 @@ async function session(sid) {
 }
 
 async function joinScreen() {
-  let title = 'dinner';
-  try { title = (await api('GET', `/sessions/${SID}`)).title; } catch { /* shown below */ }
+  let title = 'dinner', info = null;
+  try { info = await api('GET', `/sessions/${SID}`); title = info.title; } catch (e) {
+    app.innerHTML = `<div class="panel empty"><div class="ill">🍽️</div><h2>This group doesn't exist</h2><p class="mute">Check the link with whoever sent it, or start your own.</p><a class="btn primary" href="/" style="margin-top:12px">Start a group</a></div>`;
+    return;
+  }
+  if (info.archived) {
+    app.innerHTML = `<div class="panel empty"><div class="ill">🍽️</div><h2>${info.endedAs === 'cancelled' ? `${esc(title)} was cancelled` : `${esc(title)} has finished`}</h2><p class="mute">Start a new group for your next meal.</p><a class="btn primary" href="/" style="margin-top:12px">Start a group</a></div>`;
+    return;
+  }
+  if (info.stage !== 'gather') {
+    // New people can't join a booked table, but a member on a new phone can get back in with their college email.
+    app.innerHTML = `<div class="panel" style="max-width:520px;margin:24px auto"><h2>${esc(title)} has already booked a table</h2><p class="mute">Joining closes once the table is booked. Already in this group on another phone? Verify your college email to get back in.</p><div id="verify" style="margin-top:14px"></div><button class="btn primary block" id="jb" style="margin-top:14px;height:50px" disabled>Get back in</button><a class="btn ghost block" href="/" style="margin-top:8px">Start a new group</a></div>`;
+    let tk = null;
+    verifyBlock($('#verify'), (t) => { tk = t; $('#jb').disabled = !t; });
+    $('#jb').onclick = guard(() => withStudent(async () => {
+      const r = await api('POST', `/sessions/${SID}/join`, { studentToken: tk });
+      store.set('tok:' + SID, r.me.token);
+      session(SID);
+    }, joinScreen));
+    return;
+  }
   app.innerHTML = `<section class="hero" style="grid-template-columns:1fr"><div style="max-width:520px">
     <h1>You're invited to ${esc(title)}.</h1>
     <p class="lede">Verify your college email, then tell the group what you can eat and spend. Nobody sees your exact budget or your email.</p>
@@ -177,6 +204,7 @@ async function joinScreen() {
   $('#jb').onclick = guard(() => withStudent(async () => {
     const r = await api('POST', `/sessions/${SID}/join`, { name: $('#jn').value, studentToken: token });
     store.set('tok:' + SID, r.me.token);
+    if (r.rejoined) toast("You're already in this group, so we signed you back in.");
     session(SID);
   }, joinScreen));
   $('#jn').focus();
@@ -259,7 +287,7 @@ function bindExit() {
     if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = V.me.isHost ? 'Tap again to cancel the plan' : 'Tap again to leave'; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = V.me.isHost ? 'Cancel plan' : "I can't make it"; } }, 4000); return; }
     if (V.me.isHost) { V = await api('POST', `/sessions/${SID}/cancel`, {}, SID); render(); return; }
     await api('POST', `/sessions/${SID}/leave`, {}, SID);
-    store.set('tok:' + SID, '');
+    gone = true; store.set('tok:' + SID, '');
     app.innerHTML = `<div class="panel empty"><div class="ill">👋</div><h2>You left ${esc(V.title)}</h2><p class="mute">The group has been told. Plans change.</p><a class="btn primary" href="/" style="margin-top:12px">Start a new group</a></div>`;
   });
 }
@@ -270,9 +298,13 @@ function renderMembers() {
   $('#members').innerHTML = `<div class="row between"><h2>Who's coming</h2><span class="pill ${V.readyCount === V.people.length ? 'ok' : 'plain'}">${V.readyCount}/${V.people.length} ready</span></div>
     <p class="tiny" style="color:var(--ok);margin-top:4px">${verified} of ${V.people.length} verified students${V.captured?.institutions?.length ? `, ${esc(V.captured.institutions.join(', '))}` : ''}</p><div style="margin-top:4px">` +
     (V.notice && Date.now() - V.notice.at < 15 * 60e3 ? `<p class="small" style="color:var(--warn);margin:6px 0">${esc(V.notice.text)}</p>` : '') +
-    V.people.map((p) => `<div class="person">${av(p)}<div class="grow"><div class="nm">${esc(p.name)} ${p.id === V.me.id ? '<span class="faint small">(you)</span>' : ''}</div><div class="tiny faint">${p.verified ? '<span style="color:var(--ok)">✓ Student</span>' : 'Not verified'}${p.isHost ? ', host' : ''}</div></div>${ready(p) ? `${markFor(p.diet)}<span class="pill ok">Ready</span>` : '<span class="tiny faint row" style="gap:6px">Choosing <span class="dots"><i></i><i></i><i></i></span></span>'}</div>`).join('') + '</div>' +
+    V.people.map((p) => `<div class="person">${av(p)}<div class="grow"><div class="nm">${esc(p.name)} ${p.id === V.me.id ? '<span class="faint small">(you)</span>' : ''}</div><div class="tiny faint">${p.verified ? '<span style="color:var(--ok)">✓ Student</span>' : 'Not verified'}${p.isHost ? ', host' : ''}</div></div>${ready(p) ? `${markFor(p.diet)}<span class="pill ok">Ready</span>` : `<span class="tiny faint row" style="gap:6px">Choosing <span class="dots"><i></i><i></i><i></i></span></span>${p.id !== V.me.id && V.stage === 'gather' ? `<a class="btn ghost sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`${p.name}, add your budget and diet for ${V.title} so we can book: ${location.origin}/s/${V.id}`)}">Nudge</a>` : ''}`}${V.me.isHost && !p.isHost && !V.bill && !V.archived ? `<button class="x" data-remove="${esc(p.id)}" aria-label="Remove ${esc(p.name)}" title="Remove from group">✕</button>` : ''}</div>`).join('') + '</div>' +
     (!V.bill && !V.archived ? `<button class="btn ghost sm" id="exitBtn" style="margin-top:10px;color:var(--bad)">${V.me.isHost ? 'Cancel plan' : "I can't make it"}</button>${V.booking && !V.me.isHost ? '' : ''}` : '');
   bindExit();
+  for (const b of $$('[data-remove]')) b.onclick = guard(async () => {
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Remove?'; b.style.width = 'auto'; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = '✕'; } }, 3000); return; }
+    V = await api('POST', `/sessions/${SID}/remove`, { personId: b.dataset.remove }, SID); render();
+  });
 }
 
 // ---------------- my choices ----------------
@@ -417,6 +449,7 @@ function venueCard(r, rank) {
       <div class="fit"><b class="num">${r.compat}%</b><span>group fit</span></div></div>
     <div class="body"><div class="plate" aria-label="How happy each person is">${r.perPerson.map((pp) => `<div class="who" title="${esc(pp.name)}: ${pp.satisfied.length} of ${pp.satisfied.length + pp.missed.length} wishes met">${av({ id: pp.personId, name: pp.name }, '', ringFor(pp.sat))}<span class="lbl">${esc(pp.name)}</span></div>`).join('')}</div>
       <div class="avail" data-avail="${esc(v.id)}">${availHtml(v.id)}</div>
+      ${(v.menuImages || []).length ? `<div class="menupics" aria-label="Menu photos">${v.menuImages.slice(0, 8).map((m, i) => `<button class="pic" data-pics="${esc(v.id)}" data-i="${i}" aria-label="Open menu photo ${i + 1}"><img loading="lazy" src="${esc(m.url)}" alt="" onerror="const s=this.closest('.menupics');this.closest('.pic').remove();if(s&&!s.querySelector('.pic'))s.remove()"></button>`).join('')}<span class="tiny faint">Menu photos from Swiggy</span></div>` : ''}
       <ul class="why">${r.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
       <details data-k="o-${esc(v.id)}" style="margin-top:12px"><summary>What each person could order</summary><div class="orders">
       ${r.perPerson.map((pp) => `<div class="order">${av({ id: pp.personId, name: pp.name }, 's')}<div class="items"><b>${esc(pp.name)}</b>${pp.meal.items.map((i) => `<div>${mark(i.diet)}${esc(i.name)}</div>`).join('')}<div class="prefs">${pp.satisfied.map((p) => `<span class="pill ok">${esc(p.label)}</span>`).join('')}${pp.missed.map((p) => `<span class="pill warn">${esc(p.note || `No ${p.label}`)}</span>`).join('')}${(pp.unknown || []).length ? `<span class="pill plain" title="No menu online for this restaurant">Can't check: ${esc(pp.unknown.map((p) => p.label).join(', '))}</span>` : ''}${pp.dietUnverified ? '<span class="pill plain" title="No menu online, so the diet can\'t be confirmed">Ask about veg options</span>' : ''}</div></div><div class="cost">${rs(pp.cost)}<span>of ${rs(pp.budget)}</span></div></div>`).join('')}
@@ -457,17 +490,47 @@ function renderResults() {
   if (ls && ['searching', 'menus'].includes(ls.state) && !ranked.length && !rejected.length) { el.innerHTML = liveBanner; return; }
   const crew = (V.crew?.together || [])[0];
   const crewCard = crew ? `<div class="switch compact ok"><h3>You've eaten together before</h3><p class="small">${esc(crew.names.join(', '))} went to ${esc(crew.venueName || 'a restaurant')} on ${esc(new Date(crew.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}${crew.dishes.length ? ` and had ${esc(crew.dishes.slice(0, 3).join(', '))}` : ''}. Places you've been are marked below.</p></div>` : '';
-  let html = liveBanner + crewCard + `<div class="row between" style="align-items:flex-end"><div><h2>${ranked.length ? `${ranked.length} place${ranked.length > 1 ? 's' : ''} work for everyone` : 'Nothing works for everyone yet'}</h2><p class="small mute">${V.readyCount < V.people.length ? `Based on ${V.readyCount} of ${V.people.length}. Waiting for the rest.` : 'Everyone has chosen. Ranked by how well each place fits the whole group.'}</p></div></div>`;
-  html += ranked.length ? ranked.map(venueCard).join('') : '<div class="switch bad"><h3>No place meets every budget and diet.</h3><p class="small">See what\'s blocking each place below. Usually one budget is a little too tight.</p></div>';
+  let html = liveBanner + crewCard + `<div class="row between" style="align-items:flex-end"><div><h2>${ranked.length ? `${ranked.length} place${ranked.length > 1 ? 's work' : ' works'} for everyone` : 'Nothing works for everyone yet'}</h2><p class="small mute">${V.readyCount < V.people.length ? `Based on ${V.readyCount} of ${V.people.length}. Waiting for the rest.` : ranked.length ? 'Everyone has chosen. Ranked by how well each place fits the whole group.' : 'Everyone has chosen. One small change below would open up a place.'}</p></div></div>`;
+  const vetoed = !ranked.length && V.solution.rejected.length && V.solution.rejected.some((r) => r.blockers.every((b) => /rather not/.test(b.reason)));
+  html += ranked.length ? ranked.map(venueCard).join('') : vetoed && !(V.unlock || []).length ? `<div class="switch warn"><h3>Your group said no to every place that fits.</h3><p class="small">Open "ruled out" below to see who said no where. Anyone can undo their own "Not for me".</p></div>` : `<div class="switch bad"><h3>No place meets every budget and diet yet.</h3>${(V.unlock || []).length ? `<p class="small">Closest fixes:</p>${V.unlock.map((h) => `<p class="small">If <b>${esc(h.name)}</b> could go up to <b>${rs(h.need)}</b> (now ${rs(h.has)}), ${esc(h.venueName)} works for everyone.</p>`).join('')}` : '<p class="small">See what\'s blocking each place below.</p>'}</div>`;
   if (rejected.length) {
     html += `<details class="out" data-k="out"><summary>${rejected.length} place${rejected.length > 1 ? 's' : ''} ruled out, and why</summary><div style="margin-top:8px">${rejected.map((r) => `<div class="v"><b>${esc(r.venue.name)}</b>${r.blockers.map((b) => `<div class="small mute">${esc(b.name)}: ${esc(b.reason)}${b.personId === V.me.id && /rather not/.test(b.reason) ? ` <button class="btn ghost sm" data-vote="${esc(r.venue.id)}" data-val="clear">Undo</button>` : ''}</div>`).join('')}</div>`).join('')}</div></details>`;
   }
   if (config.mode === 'live' && V.me.isHost) html += `<div class="panel"><h3>Search other real restaurants</h3><div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="lq" type="text" placeholder="biryani, cafe, rooftop" maxlength="60"><button id="lsearch" class="btn">Search</button></div><p class="tiny faint">Replaces the list with Dineout results for your search. Menus are borrowed from each restaurant's Swiggy delivery listing when one exists.</p></div>`;
   el.innerHTML = html;
   for (const b of $$('[data-select]', el)) b.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/select`, { venueId: b.dataset.select }, SID); render(); $('#book')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  for (const b of $$('[data-pics]', el)) b.onclick = () => openPhotos(b.dataset.pics, Number(b.dataset.i));
   for (const b of $$('[data-vote]', el)) b.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/vote`, { venueId: b.dataset.vote, value: b.dataset.val }, SID); render(); });
   loadAvailability(ranked.slice(0, 3).map((r) => r.venue.id));
   if ($('#lsearch')) $('#lsearch').onclick = guard(async () => { await api('POST', `/sessions/${SID}/live-venues`, { query: $('#lq').value }, SID); toast('Searching Dineout. Results appear as menus load.'); });
+}
+
+// ---------------- menu photo viewer ----------------
+function openPhotos(venueId, start = 0) {
+  const r = [...V.solution.ranked, ...V.solution.rejected].find((x) => x.venue.id === venueId);
+  const pics = r?.venue.menuImages || [];
+  if (!pics.length) return;
+  let i = start;
+  const d = document.createElement('dialog');
+  d.className = 'viewer';
+  const draw = () => {
+    d.innerHTML = `<div class="vbar"><b>${esc(r.venue.name)}</b><span class="faint small">${i + 1} / ${pics.length}</span><button class="x" data-close aria-label="Close">✕</button></div><div class="vimg"><img src="${esc(pics[i].url)}" alt="${esc(pics[i].label || 'Menu photo')}"></div><div class="vnav"><button class="btn sm" data-prev ${i === 0 ? 'disabled' : ''}>Previous</button><a class="small" href="${esc(pics[i].url)}" target="_blank" rel="noopener">Open full size</a><button class="btn sm" data-next ${i === pics.length - 1 ? 'disabled' : ''}>Next</button></div>`;
+    d.querySelector('.vimg img').onerror = (e) => { e.target.replaceWith(Object.assign(document.createElement('p'), { className: 'small mute', style: 'padding:40px 16px;text-align:center', textContent: "This photo didn't load. Try Open full size, or check your connection." })); };
+  };
+  const go = (k) => { if (i + k >= 0 && i + k < pics.length) { i += k; draw(); } };
+  draw();
+  d.onclick = (e) => {
+    if (e.target === d || e.target.closest('[data-close]')) { d.close(); d.remove(); }
+    else if (e.target.closest('[data-prev]')) go(-1);
+    else if (e.target.closest('[data-next]')) go(1);
+  };
+  d.onkeydown = (e) => { if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); };
+  let x0 = null; // swipe between pages on a phone
+  d.addEventListener('touchstart', (e) => { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+  d.addEventListener('touchend', (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); x0 = null; }, { passive: true });
+  d.addEventListener('cancel', () => d.remove());
+  document.body.appendChild(d);
+  d.showModal();
 }
 
 // ---------------- live availability (free tables, parking) ----------------
@@ -505,6 +568,10 @@ const bookTable = guard(async () => { V = await api('POST', `/sessions/${SID}/bo
 function renderBook() {
   const el = $('#book');
   if (V.archived && V.endedAs === 'cancelled') { el.innerHTML = ''; return; }
+  if (V.stage === 'gather' && V.pickProblem?.length) {
+    el.innerHTML = `<div class="switch compact warn"><h3>Your pick no longer works for everyone</h3>${V.pickProblem.map((t) => `<p class="small">${esc(t)}</p>`).join('')}<p class="small">Pick another place below.</p></div>`;
+    return;
+  }
   if (V.stage === 'gather') {
     if (!V.me.isHost || !V.selected || !V.selected.feasible) { el.innerHTML = ''; return; }
     const v = V.selected.venue;
@@ -599,7 +666,7 @@ function drawBill() {
     if (!Number(d.total)) { $('#billErr').textContent = 'Enter the bill total from the restaurant.'; $('#tot').focus(); return; }
     const items = d.mode === 'equal'
       ? [{ name: 'Bill', price: d.total, consumers: [V.me.id] }]
-      : d.items.filter((i) => i.name || i.price).map((i) => ({ name: i.name || 'Dish', price: i.price, consumers: i.consumers.map((id) => (d.wOpen[d.items.indexOf(i)] ? { id, w: i.w[id] || 1 } : id)) }));
+      : d.items.filter((i) => i.name || i.price).map((i) => ({ name: i.name || 'Dish', price: i.price, consumers: i.consumers.filter((id) => V.people.some((p) => p.id === id)).map((id) => (d.wOpen[d.items.indexOf(i)] ? { id, w: i.w[id] || 1 } : id)) })); // drop anyone who has left
     try { V = await api('POST', `/sessions/${SID}/bill`, { mode: d.mode, billTotal: d.total, items, adjustments: Object.fromEntries(Object.entries(d.adj).filter(([, v]) => Number(v))) }, SID); $('#billErr').textContent = ''; render(); $('#settle').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     catch (err) { $('#billErr').textContent = err.message; }
   };
@@ -634,10 +701,14 @@ function renderSettle() {
     <div class="panel"><div class="row between"><h2>Everyone's share</h2><span class="pill ${paid === total ? 'ok' : 'plain'}">${paid}/${total} paid</span></div>
       <p class="small mute">${V.settlement ? 'Everyone paid their own share. Nobody fronted the bill.' : 'Swiggy pays the restaurant as soon as everyone has paid their share.'}</p>
       <table class="tbl" style="margin-top:8px"><thead><tr><th>Person</th><th class="n hide-s">Share of bill</th><th class="n hide-s">Offer</th><th class="n">Pays</th><th class="n"></th></tr></thead><tbody>
-      ${st.perPerson.map((p) => `<tr><td><div class="row" style="flex-wrap:nowrap">${av({ id: p.id, name: name(p.id) }, 's')}<div><b>${esc(name(p.id))}</b>${p.lines.length ? `<details data-k="l-${esc(p.id)}"><summary class="tiny">${p.lines.length} dish${p.lines.length > 1 ? 'es' : ''}</summary><div class="tiny mute">${p.lines.map((l) => `<div>${esc(l.name)}${l.sharedWith ? ` <span class="faint">(shared by ${l.sharedWith + 1})</span>` : ''}</div>`).join('')}</div></details>` : ''}</div></div></td><td class="n hide-s">${rs2(p.totalPaise)}</td><td class="n hide-s" style="color:var(--ok)">${p.discountPaise ? '−' + rs2(p.discountPaise) : ''}</td><td class="n"><b class="num" style="font-size:17px">${rs2(p.payPaise)}</b></td><td class="n"><div class="act">${V.payments[p.id]?.status === 'paid' ? '<span class="pill ok">Paid</span>' : '<span class="pill warn">Due</span>'}</div></td></tr>`).join('')}
+      ${st.perPerson.map((p) => `<tr><td><div class="row" style="flex-wrap:nowrap">${av({ id: p.id, name: name(p.id) }, 's')}<div><b>${esc(name(p.id))}</b>${p.lines.length ? `<details data-k="l-${esc(p.id)}"><summary class="tiny">${p.lines.length} dish${p.lines.length > 1 ? 'es' : ''}</summary><div class="tiny mute">${p.lines.map((l) => `<div>${esc(l.name)}${l.sharedWith ? ` <span class="faint">(shared by ${l.sharedWith + 1})</span>` : ''}</div>`).join('')}</div></details>` : ''}</div></div></td><td class="n hide-s">${rs2(p.totalPaise)}</td><td class="n hide-s" style="color:var(--ok)">${p.discountPaise ? '−' + rs2(p.discountPaise) : ''}</td><td class="n"><b class="num" style="font-size:17px">${rs2(p.payPaise)}</b></td><td class="n"><div class="act">${V.payments[p.id]?.status === 'paid' ? `<span class="pill ok">${V.payments[p.id].coveredBy ? 'Covered by host' : 'Paid'}</span>` : `<span class="pill warn">Due</span>${V.me.isHost && p.id !== V.me.id && !V.settlement ? `<button class="btn sm ghost" data-cover="${esc(p.id)}">Cover</button>` : ''}`}</div></td></tr>`).join('')}
       </tbody><tfoot><tr><td>Total</td><td class="n hide-s">${rs2(st.billTotalPaise)}</td><td class="n hide-s">${st.discountPaise ? '−' + rs2(st.discountPaise) : ''}</td><td class="n">${rs2(st.payTotalPaise)}</td><td class="n"><span class="pill ${st.payTotalPaise === st.billToPayPaise ? 'ok' : 'bad'}">${st.payTotalPaise === st.billToPayPaise ? 'Adds up' : 'Mismatch'}</span></td></tr></tfoot></table></div>
     ${renderRewards()}
     ${V.me.isHost ? renderCaptured() : ''}`;
+  for (const b of $$('[data-cover]', el)) b.onclick = guard(async () => {
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Pay their share?'; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = 'Cover'; } }, 4000); return; }
+    V = await api('POST', `/sessions/${SID}/cover`, { personId: b.dataset.cover }, SID); render();
+  });
   const pay = el.querySelector('#payMine');
   if (pay) pay.onclick = guard(async () => { pay.disabled = true; pay.textContent = 'Paying…'; V = await api('POST', `/sessions/${SID}/pay`, {}, SID); render(); });
 }

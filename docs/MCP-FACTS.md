@@ -27,6 +27,8 @@
 - Dineout search near NIT Calicut works for "restaurants", "cafe", "family restaurant", "fine dining" and "Calicut", but "biryani" and "Kozhikode" return 0. In practice results look city-wide. Many listings have an empty `costForTwo` and `cuisine`, and none showed `availableDeals`, even though slots with free reservations exist.
 - `get_addresses` items carry { id, addressLine, phoneNumber, addressCategory, addressTag } and **no coordinates**. We pick the address whose text mentions the city.
 - The menu bridge matched 1 of 8 restaurants on the first try (cafes often aren't on delivery), and that match was a false positive, now fixed. Expect real menus for only some venues; the rest fall back to an estimate from cost for two.
+- `get_restaurant_details` returns `structuredContent.data.data.restaurant` with `costForTwo`, `cuisines`, `avgRating`, `timings`, `deals`, `amenities`, plus **`menuImages[{ imageUrl, label }]` and `menuImageGroups`**. These menu photos are what the app shows when a restaurant has no dish list online. Only https URLs are used, at most 12 per restaurant.
+- Menu dish lists depend on a saved delivery address in the same city. With no saved address in the chosen area (e.g. no Kolkata address when searching Beckbagan), the app shows photos and estimated spend only. `npm run probe -- beckbagan` reports how many restaurants in an area have a cost for two, photos and a dish list.
 
 ## Dineout Pay (bill payment), from docs/reference/dineout/create_cart
 - `create_cart` with `cartType: "DINEOUT"` and `billAmount` (rupees), plus restaurantId, latitude, longitude, is "for bill payment". The response can include `bill.billToPay`. The docs don't name a tool that completes the bill payment, so payments are simulated here.

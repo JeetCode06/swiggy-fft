@@ -120,7 +120,7 @@ export function bestMealForPerson(person, venue) {
   if (cheapest > budget) {
     return {
       feasible: false,
-      reason: `Cheapest ${person.diet === 'meat' ? 'non-veg' : person.diet === 'nonveg' ? '' : (DIETS[person.diet] || '').toLowerCase()} main is ${fmtRupees(cheapest)} with tax, over ${fmtRupees(budget)}`.replace('  ', ' '),
+      reason: `Cheapest ${person.diet === 'meat' ? 'non-veg' : person.diet === 'nonveg' ? '' : (DIETS[person.diet] || '').toLowerCase()} main is ${fmtRupees(Math.ceil(cheapest))} with tax, over ${fmtRupees(budget)}`.replace('  ', ' '),
     };
   }
 
@@ -149,7 +149,7 @@ export function bestMealForPerson(person, venue) {
     const hit = venue.menu.find((i) => wantMatches(p.values[0], i, venue));
     if (!hit) return { ...p, note: `No ${p.label} on the menu` };
     if (!dietAllows(person.diet, hit)) return { ...p, note: `${hit.name} doesn't fit your diet` };
-    return { ...p, note: `${hit.name} is ${fmtRupees(withTax(hit.price))} with tax, over your ${fmtRupees(budget)}` };
+    return { ...p, note: `${hit.name} is ${fmtRupees(Math.ceil(withTax(hit.price)))} with tax, over your ${fmtRupees(budget)}` };
   });
   return {
     feasible: true,
@@ -260,6 +260,9 @@ export function evaluateVenue(people, venue) {
     menuSource: venue.menu && venue.menu.length ? 'structured' : 'estimated',
     menuStatus: venue.menuStatus,
     offers: venue.offers || [],
+    menuImages: venue.menuImages || [],
+    timings: venue.timings || null,
+    groupOffer: venue.groupOffer || null,
   };
   if (!feasible) return { venue: info, feasible: false, compat: 0, perPerson, blockers, offer: null, compromises: [], why: [] };
 
@@ -297,7 +300,9 @@ export function evaluateVenue(people, venue) {
   const prefHit = perPerson.reduce((t, x) => t + x.satisfied.length, 0);
   const unknowns = perPerson.reduce((t, x) => t + (x.unknown || []).length, 0);
   if (prefTotals) why.push(`${prefHit} of ${prefTotals} wishes met${prefHit === prefTotals && !unknowns ? ', nobody compromises' : ''}.`);
-  if (unknowns) why.push("This restaurant's menu isn't online, so specific dishes and cravings can't be checked here.");
+  if (info.menuSource === 'estimated' || unknowns) {
+    why.push(`This restaurant's menu isn't online, so spend is estimated from its cost for two and ${unknowns ? 'specific dishes, cravings and ' : ''}diet can't be checked. ${(info.menuImages || []).length ? 'Check the menu photos.' : 'Ask the restaurant about veg options.'}`);
+  }
   const tight = [...perPerson].sort((a, b) => a.budget - b.budget)[0];
   why.push(`Tightest budget is ${tight.name}'s ${fmtRupees(tight.budget)}. Their meal comes to about ${fmtRupees(Math.round(tight.cost))}.`);
   if (nudge.applied) {
@@ -311,10 +316,9 @@ export function evaluateVenue(people, venue) {
     why.push(
       offer.eligible
         ? `Student group reward applies: ${offer.percent}% back, about ${fmtRupees(offer.estReward)} for the group.`
-        : `So close to the student group reward: ${[offer.needGuests ? `${offer.needGuests} more guest(s)` : '', offer.needSpend ? `${fmtRupees(offer.needSpend)} more spend` : ''].filter(Boolean).join(' and ')} needed.`,
+        : `The student group reward unlocks with ${[offer.needGuests ? `${offer.needGuests} more verified student${offer.needGuests > 1 ? 's' : ''}` : '', offer.needSpend ? `${fmtRupees(offer.needSpend)} more spend` : ''].filter(Boolean).join(' and ')}.`,
     );
   }
-  if (info.menuSource === 'estimated') why.push('Menu is not available for this venue, so spend is estimated from cost for two and dietary fit is unverified.');
 
   return { venue: info, feasible: true, compat, perPerson, blockers: [], offer, offerNudged: nudge.applied, compromises, why, estSubtotal };
 }

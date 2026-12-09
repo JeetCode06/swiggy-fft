@@ -274,3 +274,17 @@ details[open]>summary::after{content:" –"}
 .panel.ended{border:2px solid var(--ok)}
 .panel.past{padding:14px 16px;margin-top:10px}
 a.btn{text-decoration:none;color:inherit}a.btn.primary{color:#fff}
+
+/* menu photos */
+.menupics{display:flex;gap:8px;align-items:center;overflow-x:auto;margin-top:12px;padding-bottom:4px;scrollbar-width:thin}
+.menupics .pic{flex:none;width:64px;height:84px;border-radius:10px;overflow:hidden;border:1px solid var(--line);padding:0;background:var(--surface);cursor:zoom-in}
+.menupics img{width:100%;height:100%;object-fit:cover;display:block}
+.menupics .tiny{flex:none;max-width:160px}
+dialog.viewer{border:0;padding:0;border-radius:18px;width:min(96vw,720px);max-height:94vh;background:var(--paper);color:var(--ink);overflow:hidden}
+dialog.viewer::backdrop{background:rgba(10,12,18,.75)}
+.viewer .vbar,.viewer .vnav{display:flex;align-items:center;gap:10px;padding:10px 14px}
+.viewer .vbar b{flex:1}
+.viewer .vimg{background:#111;min-height:200px;display:flex;align-items:center;justify-content:center}
+.viewer .vimg p{color:#ddd}
+.viewer img{display:block;width:100%;max-height:72vh;object-fit:contain;touch-action:pan-y pinch-zoom}
+.viewer .vnav{justify-content:space-between}

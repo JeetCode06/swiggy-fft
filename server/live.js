@@ -8,12 +8,27 @@ import { FileOAuthProvider } from './oauth.js';
 import { SERVERS, args } from '../src/mcp/contract.js';
 
 const BASE = process.env.SWIGGY_MCP_BASE || 'https://mcp.swiggy.com';
-export const LOCATION = {
-  latitude: Number(process.env.LAT || 11.3215), // NIT Calicut by default
-  longitude: Number(process.env.LNG || 75.934),
+// Where a group eats. Each place has a search point, a wider "city" fallback, and the words used to
+// pick the matching saved Swiggy address (Food menus depend on the delivery address).
+export const LOCATIONS = {
+  campus: {
+    id: 'campus', label: 'NIT Calicut', short: 'near campus',
+    near: { latitude: 11.3215, longitude: 75.934 },
+    city: { latitude: 11.2588, longitude: 75.7804, name: 'Kozhikode' },
+    keywords: ['kozhikode', 'calicut', 'nitc', 'nit campus', '673'],
+  },
+  beckbagan: {
+    id: 'beckbagan', label: 'Beckbagan, Kolkata', short: 'around Beckbagan',
+    near: { latitude: 22.5419, longitude: 88.3610 },
+    city: { latitude: 22.5448, longitude: 88.3426, name: 'Kolkata' },
+    keywords: ['beckbagan', 'ballygunge', 'park circus', 'gariahat', 'kolkata', 'calcutta', '700017', '700019'],
+  },
 };
-// Most Dineout restaurants are in the city, ~20 km from campus. Used when nothing is found near LOCATION.
-export const CITY = { latitude: Number(process.env.CITY_LAT || 11.2588), longitude: Number(process.env.CITY_LNG || 75.7804), name: process.env.CITY_NAME || 'Kozhikode' };
+export const DEFAULT_LOCATION = LOCATIONS[process.env.LIVE_LOCATION] ? process.env.LIVE_LOCATION : 'campus';
+export const locationFor = (id) => LOCATIONS[id] || LOCATIONS[DEFAULT_LOCATION];
+// Kept for older callers: the default place's search point and city.
+export const LOCATION = locationFor().near;
+export const CITY = locationFor().city;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Swiggy publishes no numeric rate limit but does return 429 under bursts (seen in testing), and asks
 // clients not to burst. So calls to each server are spaced out, one at a time.
@@ -141,9 +156,9 @@ export class Live {
    * Find real restaurants, widening the search if needed: the query near campus, then a few
    * general queries, then the same in the city centre. Returns { venues, query, where }.
    */
-  async findRestaurants(query, limit = 12) {
-    const queries = [...new Set([query, 'restaurants', CITY.name, 'cafe', 'family restaurant'].filter(Boolean))];
-    for (const where of [{ ...LOCATION, label: 'near campus' }, { ...CITY, label: `in ${CITY.name}` }]) {
+  async findRestaurants(query, limit = 12, loc = locationFor()) {
+    const queries = [...new Set([query, 'restaurants', loc.city.name, 'cafe', 'family restaurant'].filter(Boolean))];
+    for (const where of [{ ...loc.near, label: loc.short }, { ...loc.city, label: `in ${loc.city.name}` }]) {
       for (const q of queries) {
         const venues = await this.searchRestaurants(q, limit, where);
         if (venues.length) return { venues, query: q, where: where.label, location: { latitude: where.latitude, longitude: where.longitude } };
@@ -158,23 +173,30 @@ export class Live {
     const r = d?.data?.restaurant || d?.restaurant || null;
     if (!r) return null;
     const cft = num(r.costForTwo);
-    return { costForTwo: cft, estimatedPerHead: cft ? Math.round(cft / 2) : undefined, cuisines: Array.isArray(r.cuisines) ? r.cuisines : [], rating: num(r.avgRating), amenities: Array.isArray(d?.data?.amenities) ? d.data.amenities : Array.isArray(d?.amenities) ? d.amenities : [] };
+    const inner = d?.data || d || {};
+    const imgs = [...(inner.menuImages || []), ...(inner.menuImageGroups || []).flatMap((g) => (g.images || []).map((i) => ({ ...i, label: i.label || g.title })))];
+    const seen = new Set();
+    const menuImages = imgs.filter((i) => i?.imageUrl && /^https:\/\//.test(i.imageUrl) && !seen.has(i.imageUrl) && seen.add(i.imageUrl)).slice(0, 12).map((i) => ({ url: i.imageUrl, label: i.label || '' }));
+    return { costForTwo: cft, estimatedPerHead: cft ? Math.round(cft / 2) : undefined, cuisines: Array.isArray(r.cuisines) ? r.cuisines : [], rating: num(r.avgRating), amenities: Array.isArray(inner.amenities) ? inner.amenities : [], menuImages, timings: r.timings || null, address: r.locality || null };
   }
 
   /** The signed-in user's saved address nearest to campus (Food menus need an address). Cached. */
-  async addressId() {
-    return (await this.addressInfo())?.id || null;
+  async addressId(loc) {
+    return (await this.addressInfo(loc))?.id || null;
   }
 
   /** { id, label, by } for the saved address used for menus. label is the user's own tag (e.g. "Hostel"), never the address. */
-  async addressInfo() {
-    if (this._address !== undefined) return this._address;
+  async addressInfo(loc = locationFor()) {
+    this._addresses ||= {};
+    if (this._addresses[loc.id] !== undefined) return this._addresses[loc.id];
     const { nearestAddress } = await import('./menus.js');
-    const a = await this.callOn('food', 'get_addresses', {});
-    const pick = nearestAddress(a, LOCATION);
+    this._addrData ||= await this.callOn('food', 'get_addresses', {});
+    const a = this._addrData;
+    const pick = nearestAddress(a, loc.near, loc.keywords);
     const item = (a?.addresses || []).find((x) => x.id === pick?.id);
-    this._address = pick ? { id: pick.id, by: pick.by, label: item?.addressTag || item?.addressCategory || 'saved address' } : null;
-    return this._address;
+    // Only use an address that is actually in this place; the default address elsewhere gives wrong menus.
+    this._addresses[loc.id] = pick && pick.by !== 'default' ? { id: pick.id, by: pick.by, label: item?.addressTag || item?.addressCategory || 'saved address' } : null;
+    return this._addresses[loc.id];
   }
 
   /** Full tool result, for the probe: structuredContent plus the text content. */

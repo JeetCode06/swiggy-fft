@@ -5,7 +5,7 @@ import path from 'node:path';
 import url from 'node:url';
 import QRCode from 'qrcode';
 import { VENUES, fixtureSlots } from '../src/data/fixtures.js';
-import { solve, switchReport } from '../src/shared/solver.js';
+import { solve, switchReport, bestMealForPerson } from '../src/shared/solver.js';
 import { computeRewards } from '../src/shared/rewards.js';
 import { toPaise, TAX_RATE, DIETS, CUISINES, CRAVINGS } from '../src/shared/model.js';
 import { parsePrefs, aiEnabled } from './ai.js';
@@ -17,11 +17,12 @@ const ROOT = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..'
 const PORT = Number(process.env.PORT || 3000);
 const MODE = process.env.SWIGGY_MODE === 'live' ? 'live' : 'fixture';
 
-let live = null, LOCATION = null, realMenuFor = null;
+let live = null, LOCATION = null, realMenuFor = null, LOCATIONS = {}, locationFor = () => null, DEFAULT_LOCATION = 'campus';
 if (MODE === 'live') {
   const mod = await import('./live.js');
   live = process.env.SWIGGY_FAKE_SAMPLES ? new (await import('./fake-live.js')).FakeLive(process.env.SWIGGY_FAKE_SAMPLES) : new mod.Live(PORT);
   LOCATION = mod.LOCATION;
+  ({ LOCATIONS, locationFor, DEFAULT_LOCATION } = mod);
   // A restart can leave a group mid-load; let it load again on the next visit.
   for (const s of (await import('./store.js')).allSessions()) if (s.loading || ['searching', 'menus'].includes(s.liveStatus?.state)) { s.loading = false; s.seeded = false; }
   ({ realMenuFor } = await import('./menus.js'));
@@ -36,7 +37,7 @@ const saveMenus = () => { try { fs.mkdirSync(path.dirname(MENU_FILE), { recursiv
 const STUDENT_REWARD = { label: '5% student group reward (proposed)', percent: 5, minGuests: 4, minSpend: 1000, proposal: true };
 const SEED_QUERIES = (process.env.SWIGGY_SEED_QUERIES || 'restaurants,cafe,family restaurant,fine dining').split(',').map((q) => q.trim()).filter(Boolean);
 const LIVE_TARGET = 12; // usable restaurants to show
-const LIVE_SCAN = 20; // most candidates to check, to stay gentle on the API
+const LIVE_SCAN = 16; // most candidates to check, to stay gentle on the API
 
 /**
  * Load real Dineout restaurants near campus and keep only the ones we can price:
@@ -55,8 +56,9 @@ async function loadLive(s, query) {
   try {
     const seen = new Map();
     let where = null;
+    const loc = locationFor(s.location);
     for (const q of queries) {
-      const found = await live.findRestaurants(q, 20);
+      const found = await live.findRestaurants(q, 20, loc);
       where ||= found;
       for (const v of found.venues) if (!seen.has(v.id)) seen.set(v.id, v);
       if (seen.size >= LIVE_SCAN) break;
@@ -65,21 +67,22 @@ async function loadLive(s, query) {
     const candidates = [...seen.values()].sort((a, b) => known(b) - known(a)).slice(0, LIVE_SCAN);
     if (!candidates.length) throw new Error(`Dineout found no restaurants for "${queries.join(', ')}" near campus or in the city.`);
     s.liveWhere = where?.location || null; // slots and bookings must use the same location
-    const address = await live.addressInfo().catch(() => null);
+    const address = await live.addressInfo(loc).catch(() => null);
     const addressId = address?.id || null;
     s.liveAddress = address ? { label: address.label, by: address.by } : null;
     const usable = [];
     let skipped = 0;
     s.liveStatus = { state: 'menus', done: 0, total: Math.min(LIVE_TARGET, candidates.length), checked: 0, query: queries.join(', '), where: where?.where };
     putSession(s); broadcast(s.id);
+    let rateLimited = false;
     for (const v of candidates) {
       if (usable.length >= LIVE_TARGET) break;
-      if (!v.costForTwo || !v.cuisines.length) {
-        try {
-          const d = await live.details(v.id, s.liveWhere || undefined);
-          if (d) Object.assign(v, { costForTwo: v.costForTwo || d.costForTwo, estimatedPerHead: v.estimatedPerHead || d.estimatedPerHead, cuisines: v.cuisines.length ? v.cuisines : d.cuisines, rating: v.rating || d.rating, amenities: d.amenities, parking: (d.amenities || []).length ? d.amenities.some((a) => /parking/i.test(a)) : null });
-        } catch { /* details are a bonus */ }
-      }
+      try {
+      // Details give the cost for two when search left it blank, menu photos, parking and timings.
+      try {
+        const d = await live.details(v.id, s.liveWhere || undefined);
+        if (d) Object.assign(v, { costForTwo: v.costForTwo || d.costForTwo, estimatedPerHead: v.estimatedPerHead || d.estimatedPerHead, cuisines: v.cuisines.length ? v.cuisines : d.cuisines, rating: v.rating || d.rating, amenities: d.amenities, parking: (d.amenities || []).length ? d.amenities.some((a) => /parking/i.test(a)) : null, menuImages: d.menuImages || [], timings: d.timings });
+      } catch (e) { if (e.code === 429) throw e; /* otherwise details are a bonus */ }
       // Real menus are kept 12 h; "no match" only 2 h (it may have been a bad address or a busy API).
       const ck = `v2:${v.id}`;
       const hit = menuCache[ck];
@@ -100,15 +103,23 @@ async function loadLive(s, query) {
         s.liveStatus.done = usable.length;
       } else skipped += 1;
       putSession(s); broadcast(s.id);
+      } catch (e) {
+        // Rate limited part-way: keep what we have rather than throwing it all away.
+        if (e.code === 429) { rateLimited = true; break; }
+        skipped += 1;
+      }
     }
     s.liveVenues = usable;
-    s.liveStatus = { state: usable.length ? 'ready' : 'error', message: usable.length ? null : 'None of the restaurants found list a menu or price yet.', total: usable.length, real: usable.filter((v) => v.menuStatus === 'real').length, skipped, query: queries.join(', '), where: where?.where, noAddress: !addressId };
+    s.liveStatus = { state: usable.length ? 'ready' : 'error', message: usable.length ? (rateLimited ? 'Swiggy slowed us down, so this list is shorter than usual.' : null) : rateLimited ? 'Swiggy is rate-limiting requests right now. Wait a minute, then search again.' : 'None of the restaurants found list a menu or price yet.', total: usable.length, real: usable.filter((v) => v.menuStatus === 'real').length, skipped, query: queries.join(', '), where: where?.where, noAddress: !addressId };
   } catch (e) {
     s.liveStatus = { state: 'error', message: e.code === 'NEEDS_AUTH' ? 'Connect Swiggy first.' : e.message, query };
   }
   s.loading = false;
   putSession(s); broadcast(s.id);
 }
+
+/** Only tables at least 30 minutes from now can be booked. */
+const future = (slot) => !slot.reservationTime || Number(slot.reservationTime) * 1000 > Date.now() + 30 * 60e3;
 
 const availCache = new Map(); // `${venueId}:${date}` -> { at, data }
 async function availabilityFor(s, venue, date) {
@@ -250,12 +261,34 @@ function view(s, req) {
       rewardsPaise: s.rewards?.released ? s.rewards.totalPaise : 0,
     },
     notice: s.notice || null,
+    location: s.location ? { id: s.location, label: locationFor(s.location)?.label } : null,
+    pickProblem: s.selectedVenueId && selected && !selected.feasible && s.stage === 'gather' ? selected.blockers.map((b) => `${b.name}: ${b.reason}`) : null,
+    unlock: !solution.ranked.length && solution.rejected.length && s.stage === 'gather' ? unlockHints(people, venuePool(s), solution) : [],
     votes: votesOf(s),
     crew: crewMemory(s, me),
     archived: !!s.archived,
     endedAs: s.endedAs || null,
     taxRate: TAX_RATE,
   };
+}
+
+/** When nothing works, find the smallest budget change that would open a place up. */
+function unlockHints(people, venues, sol) {
+  const hints = [];
+  for (const r of sol.rejected) {
+    if (r.blockers.length !== 1 || /rather not/.test(r.blockers[0].reason)) continue;
+    const p = people.find((x) => x.id === r.blockers[0].personId);
+    const venue = venues.find((v) => v.id === r.venue.id);
+    if (!p || !venue) continue;
+    // Smallest budget (to the nearest ₹10) at which this person gets a full meal here.
+    const ok = (budget) => bestMealForPerson({ ...p, budget }, venue).feasible;
+    if (!ok(5000)) continue; // a diet problem, not money
+    let lo = p.budget, hi = 5000;
+    while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (ok(mid)) hi = mid; else lo = mid; }
+    const need = Math.ceil(hi / 10) * 10;
+    if (need > p.budget) hints.push({ name: p.name, venueName: venue.name, need, has: p.budget });
+  }
+  return hints.sort((a, b) => a.need - a.has - (b.need - b.has)).slice(0, 3);
 }
 
 // ---------- votes: "I'd like this one" / "not for me" ----------
@@ -351,7 +384,7 @@ async function api(req, res, u) {
   let r;
 
   if ((r = m('GET', /^\/api\/config$/)))
-    return send(res, 200, { mode: MODE, ai: aiEnabled(), live: live?.status() || null, cuisines: CUISINES, cravings: CRAVINGS, diets: DIETS, taxRate: TAX_RATE, dishNames: [...new Set(VENUES.flatMap((v) => v.menu.map((i) => i.name)))] });
+    return send(res, 200, { locations: Object.values(LOCATIONS).map((l) => ({ id: l.id, label: l.label })), defaultLocation: live ? DEFAULT_LOCATION : null, mode: MODE, ai: aiEnabled(), live: live?.status() || null, cuisines: CUISINES, cravings: CRAVINGS, diets: DIETS, taxRate: TAX_RATE, dishNames: [...new Set(VENUES.flatMap((v) => v.menu.map((i) => i.name)))] });
 
   if ((r = m('GET', /^\/api\/qr$/))) {
     const text = u.searchParams.get('text') || '';
@@ -403,6 +436,7 @@ async function api(req, res, u) {
       payments: {},
       settlement: null,
       rewards: null,
+      location: live ? (LOCATIONS[b.location] ? b.location : DEFAULT_LOCATION) : null,
       createdAt: Date.now(),
     });
     return send(res, 201, { sessionId: s.id, me: { id: host.id, token: host.token } });
@@ -450,10 +484,10 @@ async function api(req, res, u) {
       const venue = venuePool(s).find((v) => v.id === venueId);
       if (!venue) throw new HttpError(404, 'Unknown venue');
       if (venue.source === 'live') {
-        const list = await live.slots(venue.id, date, s.liveWhere || undefined);
+        const list = (await live.slots(venue.id, date, s.liveWhere || undefined)).filter(future);
         return send(res, 200, { source: 'live', slots: list.map((x) => ({ ...x, slotId: x.key })) }); // one slotId covers a whole day, so the UI picks by time
       }
-      return send(res, 200, { source: 'fixture', slots: fixtureSlots(venueId, date).filter((x) => x.dateStr === date) });
+      return send(res, 200, { source: 'fixture', slots: fixtureSlots(venueId, date).filter((x) => x.dateStr === date && future(x)) });
     }
 
     if (req.method !== 'POST' && req.method !== 'PUT') throw new HttpError(405, 'Method not allowed');
@@ -461,13 +495,15 @@ async function api(req, res, u) {
     if (s.archived && action !== 'pay') throw new HttpError(409, s.endedAs === 'cancelled' ? 'This plan was cancelled. Start a new group.' : 'This group is finished. Start a new group.');
 
     if (action === 'join') {
-      if (s.stage !== 'gather') throw new HttpError(409, 'This session has already moved past choosing');
       const name = String(b.name || '').trim().slice(0, 30);
-      if (!name) throw new HttpError(400, 'Your name is required');
-      if (s.people.length >= 20) throw new HttpError(409, 'Dineout bookings take at most 20 guests');
       const student = studentFor(b.studentToken);
       if (!student) throw new HttpError(403, 'Verify your college email first');
-      if (s.people.some((x) => x.student?.key === student.emailHash)) throw new HttpError(409, 'This college email has already joined this group');
+      // Same verified email again (new phone, cleared browser): sign them back in as themselves, no duplicate.
+      const already = s.people.find((x) => x.student?.key === student.emailHash);
+      if (already) return send(res, 200, { me: { id: already.id, token: already.token }, rejoined: true });
+      if (s.stage !== 'gather') throw new HttpError(409, 'This group has already booked its table');
+      if (!name) throw new HttpError(400, 'Your name is required');
+      if (s.people.length >= 20) throw new HttpError(409, 'Dineout bookings take at most 20 guests');
       const p = { id: rid(3), name, token: token(), isHost: false, joinedAt: Date.now(), student: { institution: student.institution, masked: student.masked, key: student.emailHash, at: student.at } };
       s.people.push(p);
       putSession(s);
@@ -520,6 +556,28 @@ async function api(req, res, u) {
       return send(res, 200, { left: true });
     }
 
+    if (action === 'remove') {
+      // Host removes someone who joined but never chose (or isn't coming), so the group isn't stuck.
+      needHost(s, req);
+      if (s.bill) throw new HttpError(409, 'The bill has already been split');
+      const target = s.people.find((p) => p.id === b.personId);
+      if (!target || target.isHost) throw new HttpError(400, 'Pick a member to remove');
+      s.people = s.people.filter((p) => p.id !== target.id);
+      if (s.booking) s.booking.guests = s.people.length;
+      s.notice = { at: Date.now(), text: `${target.name} was removed by the host.` };
+      putSession(s); broadcast(s.id);
+      return send(res, 200, view(s, req));
+    }
+
+    if (action === 'cover') {
+      // Host pays someone's share so the table can settle (e.g. their phone died). Simulated payment.
+      const host = needHost(s, req);
+      const pay = s.payments?.[b.personId];
+      if (!pay) throw new HttpError(404, 'No share for that person');
+      if (pay.status !== 'paid') Object.assign(pay, { status: 'paid', at: Date.now(), ref: 'UPI-' + rid(3).toUpperCase(), coveredBy: host.id });
+      req.coveredSettle = true;
+    }
+
     if (action === 'cancel') {
       needHost(s, req);
       if (s.settlement) throw new HttpError(409, 'Already paid; nothing to cancel');
@@ -565,7 +623,7 @@ async function api(req, res, u) {
       if (venue.source === 'live') {
         const date = b.date || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
         const slot = (await live.slots(venue.id, date, s.liveWhere || undefined)).find((x) => x.key === String(b.slotId));
-        if (!slot) throw new HttpError(409, 'That time is no longer available');
+        if (!slot || !future(slot)) throw new HttpError(409, 'That time is no longer available. Pick another.');
         const deal = (slot.deals || []).find((d) => d.isFree && !d.soldOut);
         const base = { venueId: venue.id, venueName: venue.name, guests, dateStr: slot.dateStr || date, displayTime: slot.displayTime, reservationTime: slot.reservationTime ? Number(slot.reservationTime) * 1000 : undefined, bookedAt: Date.now() };
         if (process.env.ALLOW_LIVE_BOOKING === '1' && deal) {
@@ -577,7 +635,7 @@ async function api(req, res, u) {
         }
       } else {
         const slot = fixtureSlots(venue.id, b.date || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })).find((x) => x.slotId === Number(b.slotId));
-        if (!slot || slot.availableInventory <= 0) throw new HttpError(409, 'That slot is no longer available');
+        if (!slot || slot.availableInventory <= 0 || !future(slot)) throw new HttpError(409, 'That time is no longer available. Pick another.');
         s.booking = {
           mode: 'simulated',
           orderId: 'SIM-' + rid(3).toUpperCase(),
@@ -644,14 +702,16 @@ async function api(req, res, u) {
       return send(res, 200, view(s, req));
     }
 
-    if (action === 'pay') {
+    if (action === 'pay' || req.coveredSettle) {
       // SIMULATED: each member pays their share to Swiggy (UPI), and Swiggy settles the restaurant once.
       // No MCP tool completes a Dineout bill payment, so nothing real is charged.
-      const me = needMe(s, req);
-      if (!me.student) throw new HttpError(403, 'Verify as a student to pay through Swiggy');
-      const pay = s.payments?.[me.id];
-      if (!pay) throw new HttpError(409, 'The host hasn\'t started the payment yet');
-      if (pay.status !== 'paid') Object.assign(pay, { status: 'paid', at: Date.now(), ref: 'UPI-' + rid(3).toUpperCase() });
+      if (!req.coveredSettle) {
+        const me = needMe(s, req);
+        if (!me.student) throw new HttpError(403, 'Verify as a student to pay through Swiggy');
+        const pay = s.payments?.[me.id];
+        if (!pay) throw new HttpError(409, 'The host hasn\'t started the payment yet');
+        if (pay.status !== 'paid') Object.assign(pay, { status: 'paid', at: Date.now(), ref: 'UPI-' + rid(3).toUpperCase() });
+      }
       if (Object.values(s.payments).every((p) => p.status === 'paid') && !s.settlement) {
         s.settlement = { at: Date.now(), ref: 'DP-' + rid(3).toUpperCase(), paidPaise: s.bill.settlement.billToPayPaise, simulated: true };
         const venue = venuePool(s).find((v) => v.id === s.booking.venueId) || {};

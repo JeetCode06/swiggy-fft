@@ -14,4 +14,4 @@ Product: Group Dine on Swiggy Dineout MCP. See README.md for behaviour and what 
 Spec -> plan -> thin vertical slice -> `npm test` -> browser check -> review. Add a test with every behaviour change (`test/*.test.js`). UI flow check: see README demo script.
 
 ## Known gaps
-Menu data is fixture-only; live search normaliser unverified against real responses; TAX_RATE 5% is an assumption; sessions are in-memory + JSON file (single process).
+Dineout has no structured menus: dish lists come from the Food server (address-bound), photos from get_restaurant_details; TAX_RATE 5% is an assumption; sessions are in-memory + JSON file (single process).

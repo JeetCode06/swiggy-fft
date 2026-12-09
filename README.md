@@ -7,9 +7,11 @@ A group-dining layer on Swiggy Dineout for college students, built for Swiggy Fo
 1. **Verify.** Every member verifies a college email to join. Each occasion turns the table into verified Swiggy student users.
 2. **Choose.** Everyone enters budget, diet (veg, egg, Jain, eats anything, non-veg only), cravings and dishes. A deterministic engine ranks restaurants that work for everyone and shows what each person could order. Live free tables and parking are shown for the top picks, so nobody phones around.
    Anyone can **like** a place or say **not for me** (that takes it off the list, with their name). Likes lift places up the ranking.
-3. **Book.** A Dineout reservation for the table. Anyone can tap **I can't make it** until the bill is split; the host can **cancel the plan**.
+   When nothing fits, the app says the smallest change that would open a place ("If Bilal could go up to ₹190, Cafe Kallai works for everyone"). If someone changes their budget after the host has picked, the host is told why the pick no longer works.
+   In live mode, restaurants show **Swiggy's own menu photos** (tap to page through them), so people can see what a place serves even when it has no dish list online.
+3. **Book.** A Dineout reservation for the table (times already past, or under 30 minutes away, are never offered). Anyone can tap **I can't make it** until the bill is split; the host can **cancel the plan**, **nudge** someone who hasn't chosen (WhatsApp link) or **remove** them so the group isn't stuck. Opening the link on a new phone with the same college email signs you back in.
 4. **Pay together.** After dinner the host enters the restaurant's bill once. Swiggy settles it in **one Dineout Pay payment**, and each verified member pays only their own share into it. Dishes set the proportions; the money is what Swiggy charges after the Dineout offer.
-5. **Reward.** When everyone has paid, a **student group reward** (a % of what each person actually paid through Swiggy) comes back as Dine Cash. The group then moves to **history** (read-only summary, "Start a new group").
+5. **Reward.** If someone can't pay (phone died), the host can **cover** their share. When everyone has paid, a **student group reward** (a % of what each person actually paid through Swiggy) comes back as Dine Cash. The group then moves to **history** (read-only summary, "Start a new group").
 6. **Memory.** What each person ate is remembered, so the next time they verify they get "From your last dinner" suggestions, and groups that ate together before see where they went.
 
 **Why a padded bill can't farm rewards.** The reward is a few percent of money that actually reached the restaurant through Swiggy. Inflating the bill means really paying the restaurant more, which always costs more than the extra reward. No photo checks are needed.
@@ -21,7 +23,7 @@ A group-dining layer on Swiggy Dineout for college students, built for Swiggy Fo
 ```
 npm install
 npm start          # http://localhost:3000
-npm test           # 49 tests
+npm test           # 58 tests
 ```
 
 Fonts are bundled in `web/fonts`, so the demo works with no internet.
@@ -50,18 +52,20 @@ Why demo mode exists: real data needs a signed-in Swiggy account (phone + OTP). 
 
 
 ```
-set SWIGGY_MODE=live          (PowerShell: $env:SWIGGY_MODE="live")
-npm run probe                 # sign in, dump tools/list, check our contract, save a sample search response
-npm start                     # click "Connect Swiggy", then start a group: real restaurants and menus load automatically
+$env:SWIGGY_MODE="live"                 (cmd: set SWIGGY_MODE=live)
+npm run probe -- beckbagan              # sign in, check the tool contract, and report restaurants, menu photos and dish lists for that area
+npm start                               # click "Connect Swiggy", choose the area, start a group
 ```
+Areas: `campus` (NIT Calicut, the default) and `beckbagan` (Beckbagan, Kolkata). The host picks one on the start screen in live mode; `$env:LIVE_LOCATION="beckbagan"` changes the default. Add more in `LOCATIONS` in `server/live.js` (a search point, a city point, and words that identify your saved Swiggy address there).
 Auth is OAuth 2.1 + PKCE with dynamic client registration; tokens are stored in `.swiggy-auth.json` (git-ignored). `normaliseSearch` in `server/live.js` is defensive because the docs describe the search response loosely: run the probe and tighten it against `docs/live-samples/`.
 
 What live mode shows:
-- **Restaurants, ratings, Dineout offers and booking times** come straight from Swiggy Dineout, searched from NIT Calicut's location.
-- **Menus** are borrowed from the same restaurant's Swiggy delivery listing, as Swiggy shows it for **your saved address that mentions Kozhikode/Calicut/NIT**. The host sees which address label is used; guests never do. Restaurants with no delivery menu show spend estimated from cost for two. Listings with neither are skipped.
+- **Restaurants, ratings, Dineout offers and booking times** come straight from Swiggy Dineout, searched from the chosen area.
+- **Menu photos** come from `get_restaurant_details` (the same photos the Dineout app shows).
+- **Dish lists** are borrowed from the same restaurant's Swiggy delivery listing, as Swiggy shows it for **your saved address in that area** (matched by words like "Beckbagan", "Ballygunge" or "Kolkata" in the address). The host sees which address label is used; guests never do. If none of your saved addresses is in the area, there are no dish lists, but photos and estimated spend still work. Restaurants with no delivery menu show spend estimated from cost for two. Listings with neither are skipped.
 - **Booking** is a demo unless you also set `ALLOW_LIVE_BOOKING=1`.
 
-Swiggy rate-limits bursts (HTTP 429). The app spaces calls out (`SWIGGY_MIN_GAP_MS`, default 350), retries with backoff, caches menus for 12 hours and times for 10 minutes. If you still see 429, wait a minute.
+Swiggy rate-limits bursts (HTTP 429). The app spaces calls out (`SWIGGY_MIN_GAP_MS`, default 350), retries with backoff, caches menus for 12 hours and times for 10 minutes. If Swiggy rate-limits part-way through, the app keeps the restaurants it already has and says the list is shorter than usual. If you still see 429, wait a minute.
 
 To exercise live mode without signing in (replays responses recorded from the real servers):
 ```

@@ -4,7 +4,7 @@
 //   SWIGGY_MODE=live SWIGGY_FAKE_SAMPLES=test/fixtures/live npm start
 import fs from 'node:fs';
 import path from 'node:path';
-import { normaliseSearch, LOCATION } from './live.js';
+import { normaliseSearch, locationFor } from './live.js';
 
 export class FakeLive {
   constructor(dir) {
@@ -17,15 +17,18 @@ export class FakeLive {
   }
   status() { return { loggedIn: true, connected: ['dineout', 'food'], bookingEnabled: false, fake: true }; }
   connect() { return Promise.resolve({ connected: true }); }
-  async findRestaurants(query) {
+  async findRestaurants(query, limit, loc = locationFor()) {
     const list = /cafe/i.test(query) ? this.cafes : this.search.restaurants;
-    return { venues: normaliseSearch({ restaurants: list }), query, where: 'near campus', location: { latitude: LOCATION.latitude, longitude: LOCATION.longitude } };
+    return { venues: normaliseSearch({ restaurants: list }), query, where: loc.short, location: { ...loc.near } };
   }
   async details(id) {
     const costs = { 565298: 900, 1493093: 800, 1468526: 1600, 1455268: 600 }; // what get_restaurant_details would fill in
-    return costs[id] ? { costForTwo: costs[id], estimatedPerHead: costs[id] / 2, cuisines: ['Kerala', 'Arabian'], rating: undefined, amenities: ['Parking Available', 'Family Friendly'] } : { amenities: ['Wifi'] };
+    // Menu photos: the recorded search has restaurant images; they stand in for menu images here.
+    const img = this.search.restaurants.find((r) => r.id === String(id))?.imageUrl;
+    const menuImages = img ? [{ url: img, label: 'Menu page 1' }, { url: img, label: 'Menu page 2' }] : [];
+    return costs[id] ? { costForTwo: costs[id], estimatedPerHead: costs[id] / 2, cuisines: ['Kerala', 'Arabian'], rating: undefined, amenities: ['Parking Available', 'Family Friendly'], menuImages } : { amenities: ['Wifi'], menuImages };
   }
-  async addressInfo() { return { id: 'addr-test', label: 'Hostel', by: 'city' }; }
+  async addressInfo(loc = locationFor()) { return { id: 'addr-test', label: loc.id === 'beckbagan' ? 'Home' : 'Hostel', by: 'city' }; }
   async addressId() { return 'addr-test'; }
   async callOn(server, name, args) {
     if (name === 'search_restaurants') {
@@ -44,6 +47,10 @@ export class FakeLive {
     const { parseSlotsText } = await import('./slots.js');
     const text = this.slotText[id] ?? this.slotText['565298'];
     const first = (text.match(/Slots for (\d{4}-\d{2}-\d{2})/) || [])[1];
-    return parseSlotsText(first ? text.replaceAll(first, date) : text).filter((s) => s.dateStr === date);
+    if (!first) return parseSlotsText(text).filter((s) => s.dateStr === date);
+    // Move the recorded day (and its timestamps) to the date asked for, so past-slot filtering is realistic.
+    const shift = Math.round((Date.parse(date + 'T00:00:00Z') - Date.parse(first + 'T00:00:00Z')) / 1000);
+    const moved = text.replaceAll(first, date).replace(/(→|->|=>)\s*(\d{9,})/g, (_, a, n) => `${a}${Number(n) + shift}`);
+    return parseSlotsText(moved).filter((s) => s.dateStr === date);
   }
 }
