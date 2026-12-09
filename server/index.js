@@ -37,7 +37,7 @@ const saveMenus = () => { try { fs.mkdirSync(path.dirname(MENU_FILE), { recursiv
 const STUDENT_REWARD = { label: '5% student group reward (proposed)', percent: 5, minGuests: 4, minSpend: 1000, proposal: true };
 const SEED_QUERIES = (process.env.SWIGGY_SEED_QUERIES || 'restaurants,cafe,family restaurant,fine dining').split(',').map((q) => q.trim()).filter(Boolean);
 const LIVE_TARGET = 12; // usable restaurants to show
-const LIVE_SCAN = 16; // most candidates to check, to stay gentle on the API
+const LIVE_SCAN = 14; // most candidates to check, to stay gentle on the per-account cap
 
 /**
  * Load real Dineout restaurants near campus and keep only the ones we can price:

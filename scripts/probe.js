@@ -33,7 +33,7 @@ if (r.needsAuth) {
       else res.end('waiting');
     }).listen(PORT);
   });
-  r = await live.finishAuth(code);
+  r = await live.finishAuth(code).catch(stop);
 }
 console.log('Connected:', r.connected === true);
 
@@ -52,7 +52,7 @@ const found = new Map(); // id -> { r, where }
 for (const where of places) {
   for (const q of queries) {
     try {
-      const raw = await live.call('search_restaurants_dineout', { query: q, latitude: where.latitude, longitude: where.longitude, limit: 10 });
+      const raw = await live.searchRaw(q, 20, where); // same cache as the app, so the probe warms it
       const list = raw?.restaurants || [];
       console.log(`  ${where.label.padEnd(10)} "${q}": ${list.length}`);
       for (const x of list) if (!found.has(x.id)) found.set(x.id, { r: x, where });

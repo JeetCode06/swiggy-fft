@@ -4,6 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import path from 'node:path';
+import fs from 'node:fs';
 import { FileOAuthProvider } from './oauth.js';
 import { SERVERS, args } from '../src/mcp/contract.js';
 
@@ -48,6 +49,28 @@ export class Live {
     this.queues = new Map(); // server -> promise chain, so calls never burst
     this.lastCall = new Map();
     this.slotCache = new Map();
+    // Swiggy caps calls per user and asks callers to cache restaurant metadata and menu images.
+    // Searches and details are kept on disk (data/live-cache.json, git-ignored; no personal data),
+    // so test groups and restarts don't spend the account's quota again.
+    this.cacheFile = path.join(process.cwd(), 'data', 'live-cache.json');
+    try { this.cache = JSON.parse(fs.readFileSync(this.cacheFile, 'utf8')); } catch { this.cache = {}; }
+  }
+
+  async _cached(key, ttlMs, fn) {
+    const hit = this.cache[key];
+    if (hit && Date.now() - hit.at < ttlMs) return hit.v;
+    const v = await fn();
+    this.cache[key] = { at: Date.now(), v };
+    clearTimeout(this._saveT);
+    this._saveT = setTimeout(() => {
+      try {
+        const cut = Date.now() - 2 * 864e5; // drop anything older than two days
+        for (const [k, x] of Object.entries(this.cache)) if (x.at < cut) delete this.cache[k];
+        fs.mkdirSync(path.dirname(this.cacheFile), { recursive: true });
+        fs.writeFileSync(this.cacheFile, JSON.stringify(this.cache));
+      } catch { /* cache is best-effort */ }
+    }, 500);
+    return v;
   }
 
   /** Run fn after the previous call to this server finished and minGap() has passed. */
@@ -68,7 +91,7 @@ export class Live {
 
   async _open(server) {
     // The handshake itself can be rate-limited (429) right after earlier runs, so it waits and retries too.
-    const delays = [2000, 5000, 10000, 20000];
+    const delays = [3000, 8000]; // only a couple of tries: the cap is per account, and hammering it only extends it
     for (let attempt = 0; ; attempt++) {
       const transport = new StreamableHTTPClientTransport(new URL(BASE + SERVERS[server]), { authProvider: this.provider });
       const client = new Client({ name: 'swiggy-group-dine', version: '0.2.0' }, { capabilities: {} });
@@ -83,7 +106,7 @@ export class Live {
         }
         if (!isTransient(e) || attempt >= delays.length) {
           if (isRateLimit(e)) {
-            const err = new Error('Swiggy is rate-limiting this account right now (HTTP 429). Close any other copy of the app, wait 2 to 3 minutes, then try again.');
+            const err = new Error('Swiggy is rate-limiting this account right now (HTTP 429). Swiggy caps calls per account and does not say for how long, so wait at least 30 minutes (or sign in with a different Swiggy account), then try again.');
             err.code = 429;
             throw err;
           }
@@ -161,9 +184,14 @@ export class Live {
     return (await this.clients.get(server).listTools()).tools;
   }
 
+  /** Raw Dineout search, cached 6 h. */
+  searchRaw(query, limit = 12, where = LOCATION) {
+    const key = `search:${String(query).toLowerCase()}:${where.latitude.toFixed(3)},${where.longitude.toFixed(3)}:${limit}`;
+    return this._cached(key, 6 * 3600e3, () => this.call('search_restaurants_dineout', args.searchDineout({ query, latitude: where.latitude, longitude: where.longitude, limit })));
+  }
+
   async searchRestaurants(query, limit = 12, where = LOCATION) {
-    const data = await this.call('search_restaurants_dineout', args.searchDineout({ query, latitude: where.latitude, longitude: where.longitude, limit }));
-    return normaliseSearch(data);
+    return normaliseSearch(await this.searchRaw(query, limit, where));
   }
 
   /**
@@ -183,7 +211,7 @@ export class Live {
 
   /** Venue details (docs: structuredContent.data.data.restaurant). Used to fill a missing cost for two. */
   async details(restaurantId, where = LOCATION) {
-    const d = await this.call('get_restaurant_details', args.restaurantDetails({ restaurantId, latitude: where.latitude, longitude: where.longitude }));
+    const d = await this._cached(`details:${restaurantId}`, 24 * 3600e3, () => this.call('get_restaurant_details', args.restaurantDetails({ restaurantId, latitude: where.latitude, longitude: where.longitude })));
     const r = d?.data?.restaurant || d?.restaurant || null;
     if (!r) return null;
     const cft = num(r.costForTwo);

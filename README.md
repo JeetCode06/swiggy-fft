@@ -65,7 +65,7 @@ What live mode shows:
 - **Dish lists** are borrowed from the same restaurant's Swiggy delivery listing, as Swiggy shows it for **your saved address in that area** (matched by words like "Beckbagan", "Ballygunge" or "Kolkata" in the address). The host sees which address label is used; guests never do. If none of your saved addresses is in the area, there are no dish lists, but photos and estimated spend still work. Restaurants with no delivery menu show spend estimated from cost for two. Listings with neither are skipped.
 - **Booking** is a demo unless you also set `ALLOW_LIVE_BOOKING=1`.
 
-Swiggy rate-limits bursts (HTTP 429). The app spaces calls out (`SWIGGY_MIN_GAP_MS`, default 350), retries with backoff, caches menus for 12 hours and times for 10 minutes. If Swiggy rate-limits part-way through, the app keeps the restaurants it already has and says the list is shorter than usual. If you still see 429, wait a minute.
+Swiggy caps calls **per user account** (HTTP 429; the size and duration aren't published, and signing in again doesn't reset it). The app spaces calls out (`SWIGGY_MIN_GAP_MS`, default 350), caches restaurant searches for 6 hours and details and menu photos for 24 hours on disk (`data/live-cache.json`, so restarts and test groups don't spend quota again), menus for 12 hours and times for 10 minutes. `npm run diagnose` shows whether a 429 is on your connection or your account. If Swiggy rate-limits part-way through, the app keeps the restaurants it already has and says the list is shorter than usual. If you still see 429, wait a minute.
 
 To exercise live mode without signing in (replays responses recorded from the real servers):
 ```
