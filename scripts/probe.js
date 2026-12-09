@@ -75,7 +75,7 @@ try {
   save('get_addresses-shape', { count: (a?.addresses || []).length, addressKeys: Object.keys(first), topKeys: Object.keys(a || {}) });
   const info = await live.addressInfo(LOC);
   addressId = info?.id || null;
-  console.log(`Saved delivery addresses: ${(a?.addresses || []).length}. ${info ? `Using your "${info.label}" address for menus.` : `None of them is in ${LOC.city.name}, so no real menus (add one in the Swiggy app). Menu photos still work.`}`);
+  console.log(`Saved delivery addresses: ${(a?.addresses || []).length}. ${info ? `Using your "${info.label}" address for menus (it mentions ${info.matched || LOC.city.name}).` : `None of them is in ${LOC.city.name}, so no real menus (add one in the Swiggy app). Menu photos still work.`}`);
 } catch (e) { console.log('get_addresses failed:', e.message); }
 
 console.log('\nReal-menu bridge (Dineout restaurant -> same restaurant on Swiggy delivery):');

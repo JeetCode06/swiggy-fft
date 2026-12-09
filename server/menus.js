@@ -142,8 +142,12 @@ export function nearestAddress(data, near, keywords = (process.env.CITY_KEYWORDS
     return { id: best.id, km: Math.round(best.km) };
   }
   // Live addresses have no coordinates (probe, Dec 2026): look for the city in the address text instead.
-  const local = list.find((a) => a.id && keywords.some((k) => k && a.line.includes(k.trim().toLowerCase())));
-  if (local) return { id: local.id, km: null, by: 'city' };
+  // A bare number like "673" only counts as a whole 6-digit pincode (673xxx), never part of a house number.
+  const hit = (line, k) => { k = k.trim().toLowerCase(); return /^\d+$/.test(k) ? new RegExp(`\\b${k}\\d{${Math.max(0, 6 - k.length)}}\\b`).test(line) : line.includes(k); };
+  for (const a of list) {
+    const k = a.id && keywords.find((x) => x && hit(a.line, x));
+    if (k) return { id: a.id, km: null, by: 'city', matched: /^\d+$/.test(k.trim()) ? `a ${k.trim()} pincode` : k.trim() };
+  }
   const id = data?.resolution?.defaultAddressId || list[0]?.id || null;
   return id ? { id, km: null, by: 'default' } : null;
 }

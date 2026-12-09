@@ -98,7 +98,14 @@ test('a Food restaurant whose name is all generic words never matches (E=Mc^2 vs
 test('without coordinates, the address mentioning the city is chosen', async () => {
   const { nearestAddress } = await import('../server/menus.js');
   const data = { addresses: [{ id: 'home', addressLine: 'Salt Lake, Kolkata 700091' }, { id: 'hostel', addressLine: 'MBH, NIT Campus P.O., Kozhikode 673601' }], resolution: { defaultAddressId: 'home' } };
-  assert.deepEqual(nearestAddress(data, { latitude: 11.3, longitude: 75.9 }), { id: 'hostel', km: null, by: 'city' });
+  assert.deepEqual(nearestAddress(data, { latitude: 11.3, longitude: 75.9 }), { id: 'hostel', km: null, by: 'city', matched: 'kozhikode' });
+});
+
+test('a pincode keyword only matches a whole pincode, never a house number', async () => {
+  const { nearestAddress } = await import('../server/menus.js');
+  const kw = ['kozhikode', '673'];
+  assert.equal(nearestAddress({ addresses: [{ id: 'k', addressLine: 'Flat 673, Salt Lake, Kolkata 700091' }] }, null, kw).by, 'default');
+  assert.deepEqual(nearestAddress({ addresses: [{ id: 'h', addressLine: 'MBH, Chathamangalam 673601' }] }, null, kw), { id: 'h', km: null, by: 'city', matched: 'a 673 pincode' });
 });
 
 test('drinks and desserts are never treated as someone\'s main dish', () => {

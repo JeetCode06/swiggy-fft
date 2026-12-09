@@ -280,7 +280,7 @@ export class Live {
     const pick = nearestAddress(a, loc.near, loc.keywords);
     const item = (a?.addresses || []).find((x) => x.id === pick?.id);
     // Only use an address that is actually in this place; the default address elsewhere gives wrong menus.
-    this._addresses[loc.id] = pick && pick.by !== 'default' ? { id: pick.id, by: pick.by, label: item?.addressTag || item?.addressCategory || 'saved address' } : null;
+    this._addresses[loc.id] = pick && pick.by !== 'default' ? { id: pick.id, by: pick.by, matched: pick.matched || null, label: item?.addressTag || item?.addressCategory || 'saved address' } : null;
     return this._addresses[loc.id];
   }
 

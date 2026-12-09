@@ -67,7 +67,7 @@ async function loadLive(s, query) {
     s.liveWhere = where?.location || null; // slots and bookings must use the same location
     const address = await live.addressInfo(loc).catch(() => null);
     const addressId = address?.id || null;
-    s.liveAddress = address ? { label: address.label, by: address.by } : null;
+    s.liveAddress = address ? { label: address.label, by: address.by, matched: address.matched || null } : null;
     const usable = [];
     let skipped = 0;
     s.liveStatus = { state: 'menus', done: 0, total: Math.min(LIVE_TARGET, candidates.length), checked: 0, query: queries.join(', '), where: where?.where };
