@@ -32,7 +32,7 @@ export const CITY = locationFor().city;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Swiggy publishes no numeric rate limit but does return 429 under bursts (seen in testing), and asks
 // clients not to burst. So calls to each server are spaced out, one at a time.
-const MIN_GAP_MS = Number(process.env.SWIGGY_MIN_GAP_MS || 350);
+const minGap = () => Number(process.env.SWIGGY_MIN_GAP_MS || 350); // read each time so scripts can slow it down
 const isRateLimit = (e) => e?.code === 429 || /\b429\b|rate.?limit|too many/i.test(e?.message || '');
 const isTransient = (e) => isRateLimit(e) || [500, 502, 503, 504].includes(e?.code) || /timeout|ECONN|fetch failed|socket hang up/i.test(e?.message || '');
 
@@ -50,11 +50,11 @@ export class Live {
     this.slotCache = new Map();
   }
 
-  /** Run fn after the previous call to this server finished and MIN_GAP_MS has passed. */
+  /** Run fn after the previous call to this server finished and minGap() has passed. */
   _paced(server, fn) {
     const prev = this.queues.get(server) || Promise.resolve();
     const run = prev.catch(() => {}).then(async () => {
-      const wait = (this.lastCall.get(server) || 0) + MIN_GAP_MS - Date.now();
+      const wait = (this.lastCall.get(server) || 0) + minGap() - Date.now();
       if (wait > 0) await sleep(wait);
       try { return await fn(); } finally { this.lastCall.set(server, Date.now()); }
     });
@@ -67,19 +67,33 @@ export class Live {
   }
 
   async _open(server) {
-    const transport = new StreamableHTTPClientTransport(new URL(BASE + SERVERS[server]), { authProvider: this.provider });
-    const client = new Client({ name: 'swiggy-group-dine', version: '0.2.0' }, { capabilities: {} });
-    try {
-      await client.connect(transport);
-    } catch (e) {
-      if (e instanceof UnauthorizedError || /unauthori[sz]ed|401/i.test(e.message)) {
-        this.pendingTransport = transport; // finishAuth must be called on this transport
-        return { needsAuth: true, authUrl: this.provider.pendingAuthUrl };
+    // The handshake itself can be rate-limited (429) right after earlier runs, so it waits and retries too.
+    const delays = [2000, 5000, 10000, 20000];
+    for (let attempt = 0; ; attempt++) {
+      const transport = new StreamableHTTPClientTransport(new URL(BASE + SERVERS[server]), { authProvider: this.provider });
+      const client = new Client({ name: 'swiggy-group-dine', version: '0.2.0' }, { capabilities: {} });
+      try {
+        await client.connect(transport);
+        this.clients.set(server, client);
+        return { connected: true };
+      } catch (e) {
+        if (e instanceof UnauthorizedError || /unauthori[sz]ed|401/i.test(e.message)) {
+          this.pendingTransport = transport; // finishAuth must be called on this transport
+          return { needsAuth: true, authUrl: this.provider.pendingAuthUrl };
+        }
+        if (!isTransient(e) || attempt >= delays.length) {
+          if (isRateLimit(e)) {
+            const err = new Error('Swiggy is rate-limiting this account right now (HTTP 429). Close any other copy of the app, wait 2 to 3 minutes, then try again.');
+            err.code = 429;
+            throw err;
+          }
+          throw e;
+        }
+        const wait = delays[attempt] + Math.random() * 500;
+        if (this.onWait) this.onWait(`Swiggy asked us to slow down. Retrying in ${Math.round(wait / 1000)} s...`);
+        await sleep(wait);
       }
-      throw e;
     }
-    this.clients.set(server, client);
-    return { connected: true };
   }
 
   connect(server = 'dineout') {

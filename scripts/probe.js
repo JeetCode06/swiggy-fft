@@ -10,7 +10,11 @@ import { CONTRACT, checkTool } from '../src/mcp/contract.js';
 import { realMenuFor } from '../server/menus.js';
 
 const PORT = Number(process.env.PORT || 3000);
+process.env.SWIGGY_MIN_GAP_MS ||= '900'; // the probe makes many calls in a row; go slower than the app
 const live = new Live(PORT);
+live.onWait = (msg) => console.log('  ' + msg);
+// One plain message instead of a stack trace, e.g. when Swiggy rate-limits us.
+process.on('unhandledRejection', (e) => { console.log(`\nStopped: ${e?.message || e}`); process.exit(1); });
 const LOC = locationFor(process.argv[2] || process.env.LIVE_LOCATION);
 if (process.argv[2] && !LOCATIONS[process.argv[2]]) { console.log(`Unknown place "${process.argv[2]}". Use one of: ${Object.keys(LOCATIONS).join(', ')}`); process.exit(1); }
 const OUT = `docs/live-samples/${LOC.id}`;
@@ -18,7 +22,8 @@ const save = (name, data) => fs.writeFileSync(`${OUT}/${name}.json`, JSON.string
 fs.mkdirSync(OUT, { recursive: true });
 console.log(`Checking real Swiggy data for: ${LOC.label}`);
 
-let r = await live.connect();
+const stop = (e) => { console.log(`\nStopped: ${e?.message || e}`); process.exit(1); };
+let r = await live.connect().catch(stop);
 if (r.needsAuth) {
   console.log('\nOpen this URL, sign in with your Swiggy phone number and OTP:\n\n' + r.authUrl + '\n');
   const code = await new Promise((resolve) => {
@@ -42,7 +47,7 @@ console.log(problems.length ? '\nCONTRACT MISMATCHES:\n- ' + problems.join('\n- 
 
 console.log('\nDineout searches:');
 const places = [{ ...LOC.near, label: 'nearby' }, { ...LOC.city, label: LOC.city.name }];
-const queries = ['restaurants', 'cafe', 'family restaurant', 'fine dining', 'biryani', LOC.city.name];
+const queries = ['restaurants', 'cafe', 'family restaurant', 'fine dining'];
 const found = new Map(); // id -> { r, where }
 for (const where of places) {
   for (const q of queries) {
@@ -52,7 +57,7 @@ for (const where of places) {
       console.log(`  ${where.label.padEnd(10)} "${q}": ${list.length}`);
       for (const x of list) if (!found.has(x.id)) found.set(x.id, { r: x, where });
       if (q === 'restaurants' && where.label === 'nearby') save('search_restaurants_dineout', raw);
-    } catch (e) { console.log(`  ${where.label} "${q}": error ${e.message}`); }
+    } catch (e) { if (e.code === 429) stop(e); console.log(`  ${where.label} "${q}": error ${e.message}`); }
   }
 }
 const all = [...found.values()];
@@ -84,7 +89,7 @@ for (const { r, where } of uniq([...withDeals, ...withCost, ...all]).slice(0, 10
     if (m.menu.length) menus += 1;
     bridge.push({ dineout: r.name, area: r.locality, costForTwo: d?.costForTwo || null, menuPhotos: d?.menuImages?.length || 0, status: m.status, food: m.foodName, dishes: m.menu.length, priceUnit: m.priceUnit, sample: m.menu.slice(0, 12).map((i) => ({ name: i.name, price: i.price, diet: i.diet, category: i.category, section: i.section })), candidates: m.candidates });
     console.log(`  ${r.name} (${r.locality || '?'}): ${d?.costForTwo ? `₹${d.costForTwo} for two, ` : ''}${d?.menuImages?.length || 0} menu photos; dish list ${m.status}${m.foodName ? ` -> "${m.foodName}"` : ''}${m.menu.length ? `, ${m.menu.length} dishes, e.g. ${m.menu.slice(0, 3).map((i) => `${i.name} ₹${i.price}`).join(', ')}` : ''}`);
-  } catch (e) { console.log(`  ${r.name}: error ${e.message}`); }
+  } catch (e) { if (e.code === 429) { console.log(`  Swiggy is rate-limiting; stopping the menu check early. Saved what we have.`); break; } console.log(`  ${r.name}: error ${e.message}`); }
 }
 console.log(`\nOf ${bridge.length} checked: ${priced} have a cost for two, ${photos} have menu photos, ${menus} have a real dish list.`);
 save('menu-bridge', bridge);
