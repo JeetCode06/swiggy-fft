@@ -11,7 +11,7 @@ let proc;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gd-'));
 
 before(async () => {
-  proc = spawn(process.execPath, [path.resolve('server/index.js')], { cwd: dir, env: { ...process.env, PORT: String(PORT) }, stdio: 'ignore' });
+  proc = spawn(process.execPath, [path.resolve('server/index.js')], { cwd: dir, env: { ...process.env, PORT: String(PORT), SWIGGY_MODE: '' }, stdio: 'ignore' });
   for (let i = 0; i < 40; i++) {
     try { await fetch(B + '/api/config'); return; } catch { await new Promise((r) => setTimeout(r, 100)); }
   }
@@ -20,101 +20,93 @@ after(() => proc.kill());
 
 const call = async (method, p, body, tok) => {
   const r = await fetch(B + p, { method, headers: { 'content-type': 'application/json', ...(tok ? { 'x-token': tok } : {}) }, body: body ? JSON.stringify(body) : undefined });
-  const j = await r.json();
-  return { status: r.status, j };
+  return { status: r.status, j: await r.json() };
 };
+let n = 0;
+async function student(email = `s${++n}x${Date.now() % 100000}@nitc.ac.in`) {
+  const s = await call('POST', '/api/verify/start', { email });
+  assert.equal(s.status, 200, JSON.stringify(s.j));
+  const c = await call('POST', '/api/verify/confirm', { challengeId: s.j.challengeId, code: s.j.demoCode });
+  assert.equal(c.status, 200);
+  return c.j.studentToken;
+}
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
-test('full flow: gather, switch, book, bill, pay, verify, rewards', async () => {
-  const c = await call('POST', '/api/sessions', { hostName: 'Host', title: 'Test' });
+test('verification gates joining: no token, non-college email, or the same email twice are refused', async () => {
+  assert.equal((await call('POST', '/api/sessions', { hostName: 'H' })).status, 403);
+  assert.equal((await call('POST', '/api/verify/start', { email: 'me@gmail.com' })).status, 400);
+  const c = await call('POST', '/api/sessions', { hostName: 'H', studentToken: await student() });
+  assert.equal(c.status, 201);
+  const sid = c.j.sessionId;
+  assert.equal((await call('POST', `/api/sessions/${sid}/join`, { name: 'X' })).status, 403);
+  const email = `dup${Date.now()}@nitc.ac.in`;
+  assert.equal((await call('POST', `/api/sessions/${sid}/join`, { name: 'A', studentToken: await student(email) })).status, 201);
+  assert.equal((await call('POST', `/api/sessions/${sid}/join`, { name: 'A2', studentToken: await student(email) })).status, 409);
+  const v = (await call('GET', `/api/sessions/${sid}`, null, c.j.me.token)).j;
+  assert.ok(v.people.every((p) => p.verified && p.institution === 'NIT Calicut'));
+  assert.ok(!JSON.stringify(v.people.filter((p) => p.id !== v.me.id)).includes('@'), "other members' emails never leak");
+});
+
+test('full flow: verified table books, settles once through Dineout Pay, rewards credit automatically', async () => {
+  const c = await call('POST', '/api/sessions', { hostName: 'Host', title: 'Test', studentToken: await student() });
   const sid = c.j.sessionId, H = c.j.me;
-  const names = ['Asha', 'Bilal', 'Chen', 'Dev', 'Esha'];
   const members = [];
-  for (const n of names) members.push({ n, ...(await call('POST', `/api/sessions/${sid}/join`, { name: n })).j.me });
-  const prefs = [
-    [H, { budget: 400, diet: 'nonveg', wants: ['biryani'] }],
-    [members[0], { budget: 300, diet: 'veg' }],
-    [members[1], { budget: 400, diet: 'nonveg', wants: ['biryani'] }],
-    [members[2], { budget: 300, diet: 'veg' }],
-    [members[3], { budget: 300, diet: 'nonveg' }],
-    [members[4], { budget: 300, diet: 'veg' }],
-  ];
-  for (const [m, p] of prefs) assert.equal((await call('PUT', `/api/sessions/${sid}/me`, p, m.token)).status, 200);
-
+  for (const name of ['Asha', 'Bilal', 'Chen', 'Dev', 'Esha']) members.push({ name, ...(await call('POST', `/api/sessions/${sid}/join`, { name, studentToken: await student() })).j.me });
+  const prefs = [[H, 400, 'nonveg', ['biryani']], [members[0], 300, 'veg'], [members[1], 400, 'meat', ['biryani']], [members[2], 300, 'veg'], [members[3], 300, 'nonveg'], [members[4], 300, 'veg']];
+  for (const [m, budget, diet, wants = []] of prefs) assert.equal((await call('PUT', `/api/sessions/${sid}/me`, { budget, diet, wants }, m.token)).status, 200);
   let v = (await call('GET', `/api/sessions/${sid}`, null, H.token)).j;
   assert.equal(v.readyCount, 6);
-  assert.ok(v.solution.ranked.length >= 1);
-  assert.ok(!JSON.stringify(v).includes(H.token), 'tokens never leak in the view');
+  assert.ok(!JSON.stringify(v).includes(H.token), 'tokens never leak');
 
-  // host selects the biryani place; Asha drops budget => switch report
   await call('POST', `/api/sessions/${sid}/select`, { venueId: 'v_spice' }, H.token);
-  const sw = (await call('PUT', `/api/sessions/${sid}/me`, { budget: 200 }, members[0].token)).j.switch;
+  const av = (await call('GET', `/api/sessions/${sid}/availability?venues=v_spice,v_wok&date=${today()}`, null, H.token)).j;
+  assert.ok(av.venues.v_spice && typeof av.venues.v_spice.count === 'number');
+
+  const sw = (await call('PUT', `/api/sessions/${sid}/me`, { budget: 220 }, members[0].token)).j.switch;
   assert.ok(sw && sw.venueId === 'v_spice');
-  assert.ok(['still_feasible_with_changes', 'better_alternative', 'still_feasible'].includes(sw.status));
+  await call('PUT', `/api/sessions/${sid}/me`, { budget: 300 }, members[0].token);
 
-  // non-host cannot book
   assert.equal((await call('POST', `/api/sessions/${sid}/book`, { confirm: true }, members[0].token)).status, 403);
-  // booking needs confirm
-  assert.equal((await call('POST', `/api/sessions/${sid}/book`, { slotId: 4002 }, H.token)).status, 400);
-
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  const slots = (await call('GET', `/api/sessions/${sid}/slots?venueId=v_spice&date=${today}`, null, H.token)).j.slots;
+  const tomorrow = new Date(Date.now() + 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const slots = (await call('GET', `/api/sessions/${sid}/slots?venueId=v_spice&date=${tomorrow}`, null, H.token)).j.slots;
   const slot = slots.find((s) => s.availableInventory > 0);
-  const booked = await call('POST', `/api/sessions/${sid}/book`, { confirm: true, slotId: slot.slotId, date: today }, H.token);
+  const booked = await call('POST', `/api/sessions/${sid}/book`, { confirm: true, slotId: slot.slotId, date: tomorrow }, H.token);
   assert.equal(booked.status, 200, JSON.stringify(booked.j));
-  assert.match(booked.j.booking.orderId, /^SIM-/);
-  // choices locked
-  assert.equal((await call('PUT', `/api/sessions/${sid}/me`, { budget: 500 }, members[0].token)).status, 409);
 
-  // bill: 7 items, shared naans
   const all = [H, ...members].map((m) => m.id);
   const items = [
     { name: 'Biryanis', price: 1320, consumers: [H.id, members[1].id, members[3].id] },
     { name: 'Veg Biryani', price: 510, consumers: [members[0].id, members[2].id, members[4].id] },
     { name: 'Naans', price: 400, consumers: all },
-    { name: 'Chicken 65', price: 540, consumers: [H.id, members[1].id, members[3].id] },
   ];
-  const sub = items.reduce((t, i) => t + i.price, 0);
-  const billBody = { items, billTotal: +(sub * 1.05).toFixed(2), mode: 'items', vpa: 'host@upi', receipt: { hash: 'hash-' + Date.now(), name: 'bill.jpg' } };
-  const billed = await call('POST', `/api/sessions/${sid}/bill`, billBody, H.token);
+  // non-host can't start the settlement; a bill amount is required
+  assert.equal((await call('POST', `/api/sessions/${sid}/bill`, { items, billTotal: 2341.5 }, members[0].token)).status, 403);
+  assert.equal((await call('POST', `/api/sessions/${sid}/bill`, { items }, H.token)).status, 400);
+  const billed = await call('POST', `/api/sessions/${sid}/bill`, { items, billTotal: 2341.5 }, H.token);
   assert.equal(billed.status, 200, JSON.stringify(billed.j));
-  const total = billed.j.bill.split.perPerson.reduce((t, p) => t + p.totalPaise, 0);
-  assert.equal(total, billed.j.bill.split.totalPaise);
-  assert.equal(billed.j.bill.verification.result, 'verified');
+  const st = billed.j.bill.settlement;
+  assert.equal(billed.j.bill.pricing.percent, 15, 'Spice Route lists Flat 15% off');
+  assert.equal(st.payTotalPaise, st.billToPayPaise);
+  assert.equal(st.billToPayPaise, 234150 - Math.round(234150 * 0.15));
+  assert.ok(Object.values(billed.j.payments).every((p) => p.status === 'due'));
 
-  // reuse of the same receipt in another session is a duplicate
-  const c2 = await call('POST', '/api/sessions', { hostName: 'Other' });
-  // (just assert the hash is remembered by resubmitting in a fresh booked session is covered by unit tests)
-  assert.ok(c2.j.sessionId);
-
-  // rewards blocked until payments confirmed
-  assert.equal((await call('POST', `/api/sessions/${sid}/release-rewards`, {}, H.token)).status, 409);
-  for (const m of members) {
-    await call('POST', `/api/sessions/${sid}/pay`, {}, m.token);
-    const up = await call('GET', `/api/sessions/${sid}/upi`, null, m.token);
-    void up;
-    await call('POST', `/api/sessions/${sid}/confirm-payment`, { personId: m.id }, H.token);
-  }
-  const rel = await call('POST', `/api/sessions/${sid}/release-rewards`, {}, H.token);
-  assert.equal(rel.status, 200, JSON.stringify(rel.j));
-  assert.equal(rel.j.rewards.released, true);
-  assert.ok(rel.j.rewards.totalPaise > 0);
+  // members pay their own shares; host too. Nobody fronts the bill.
+  for (const m of members) await call('POST', `/api/sessions/${sid}/pay`, {}, m.token);
+  v = (await call('GET', `/api/sessions/${sid}`, null, H.token)).j;
+  assert.equal(v.settlement, null, 'not settled until everyone has paid');
+  assert.equal((await call('POST', `/api/sessions/${sid}/bill`, { items, billTotal: 9999 }, H.token)).status, 409, 'bill locks once anyone has paid');
+  v = (await call('POST', `/api/sessions/${sid}/pay`, {}, H.token)).j;
+  assert.ok(v.settlement && /^DP-/.test(v.settlement.ref));
+  assert.equal(v.settlement.paidPaise, st.billToPayPaise);
+  assert.equal(v.stage, 'settled');
+  assert.equal(v.rewards.released, true);
+  assert.equal(v.rewards.totalPaise, v.rewards.perPerson.reduce((t, p) => t + p.rewardPaise, 0));
+  assert.equal(v.captured.verifiedStudents, 6);
+  assert.equal(v.captured.dineoutPayPaise, st.billToPayPaise);
 });
 
-test('inflated bill is rejected and blocks rewards', async () => {
-  const c = await call('POST', '/api/sessions', { hostName: 'H2' });
-  const sid = c.j.sessionId, H = c.j.me;
-  await call('PUT', `/api/sessions/${sid}/me`, { budget: 400, diet: 'nonveg' }, H.token);
-  await call('POST', `/api/sessions/${sid}/select`, { venueId: 'v_spice' }, H.token);
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  const slot = (await call('GET', `/api/sessions/${sid}/slots?venueId=v_spice&date=${today}`, null, H.token)).j.slots.find((s) => s.availableInventory > 0);
-  await call('POST', `/api/sessions/${sid}/book`, { confirm: true, slotId: slot.slotId, date: today }, H.token);
-  const r = await call('POST', `/api/sessions/${sid}/bill`, { items: [{ name: 'x', price: 200, consumers: [H.id] }], billTotal: 900, receipt: { hash: 'inflated-1', name: 'b.jpg' } }, H.token);
-  assert.equal(r.j.bill.verification.result, 'rejected');
-  assert.equal((await call('POST', `/api/sessions/${sid}/release-rewards`, {}, H.token)).status, 409);
-});
-
-test('validation: budget range, unknown diet, unknown session', async () => {
-  const c = await call('POST', '/api/sessions', { hostName: 'H3' });
+test('validation: budget range, unknown diet, unknown session, no token', async () => {
+  const c = await call('POST', '/api/sessions', { hostName: 'H3', studentToken: await student() });
   const sid = c.j.sessionId, H = c.j.me;
   assert.equal((await call('PUT', `/api/sessions/${sid}/me`, { budget: 5 }, H.token)).status, 400);
   assert.equal((await call('PUT', `/api/sessions/${sid}/me`, { diet: 'keto' }, H.token)).status, 400);

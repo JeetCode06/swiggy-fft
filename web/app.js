@@ -43,37 +43,76 @@ async function boot() {
   landing();
 }
 
+// ---------------- student verification ----------------
+// Simulated: production would use Swiggy's own student verification. The demo shows the one-time
+// code on screen instead of emailing it. A verified browser remembers its token for the next group.
+function verifyBlock(el, onReady) {
+  const saved = (() => { try { return JSON.parse(store.get('student') || 'null'); } catch { return null; } })();
+  const draw = (state) => {
+    if (state.verified) {
+      el.innerHTML = `<div class="verified"><span class="ic ok" aria-hidden="true">✓</span><div class="grow"><b>Verified student</b><div class="tiny mute">${esc(state.masked)}, ${esc(state.institution)}</div></div><button class="btn ghost sm" id="vReset">Use another email</button></div>`;
+      $('#vReset', el).onclick = () => { store.set('student', ''); draw({}); onReady(null); };
+      onReady(state.studentToken);
+      return;
+    }
+    el.innerHTML = `<label class="f" for="vEmail" style="margin-top:0">College email <span class="faint">(students only)</span></label>
+      <div class="row" style="flex-wrap:nowrap"><input id="vEmail" type="email" inputmode="email" autocomplete="email" placeholder="b250485cs@nitc.ac.in" value="${esc(state.email || '')}"><button class="btn sm" id="vSend" style="height:46px;white-space:nowrap">${state.challengeId ? 'Resend' : 'Send code'}</button></div>
+      ${state.challengeId ? `<label class="f" for="vCode">Code sent to your college email</label><div class="row" style="flex-wrap:nowrap"><input id="vCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code"><button class="btn sm primary" id="vOk" style="height:46px">Verify</button></div><p class="tiny" style="color:var(--warn);margin-top:6px">Demo: your code is <b>${esc(state.demoCode)}</b>. The real app would email it.</p>` : '<p class="tiny faint" style="margin-top:6px">Every member verifies once. Verified student tables unlock the student group reward.</p>'}
+      <p class="small" id="vErr" style="color:var(--bad)"></p>`;
+    onReady(null);
+    $('#vSend', el).onclick = async () => {
+      try { const r = await api('POST', '/verify/start', { email: $('#vEmail', el).value }); draw({ ...r, email: $('#vEmail', el).value }); $('#vCode', el)?.focus(); }
+      catch (e) { $('#vErr', el).textContent = e.message; }
+    };
+    $('#vEmail', el).onkeydown = (e) => { if (e.key === 'Enter') $('#vSend', el).click(); };
+    if ($('#vOk', el)) {
+      const ok = async () => {
+        try { const r = await api('POST', '/verify/confirm', { challengeId: state.challengeId, code: $('#vCode', el).value }); const v = { verified: true, ...r }; store.set('student', JSON.stringify(v)); draw(v); }
+        catch (e) { $('#vErr', el).textContent = e.message; }
+      };
+      $('#vOk', el).onclick = ok;
+      $('#vCode', el).onkeydown = (e) => { if (e.key === 'Enter') ok(); };
+    }
+  };
+  draw(saved?.studentToken ? { verified: true, ...saved } : {});
+}
+/** Server tokens live in memory; if the server restarted, ask to verify again. */
+async function withStudent(fn, retry) {
+  try { return await fn(); } catch (e) { if (e.status === 403 && /Verify/.test(e.message)) { store.set('student', ''); retry(); toast('Please verify your college email again.'); return null; } throw e; }
+}
+
 function landing() {
-  const demo = [
-    { id: 'a1', name: 'Asha', sat: 1 }, { id: 'b2', name: 'Bilal', sat: 1 }, { id: 'c3', name: 'Chen', sat: 0.5 },
-    { id: 'd4', name: 'Dev', sat: 1 }, { id: 'e5', name: 'Esha', sat: 1 }, { id: 'f6', name: 'Farhan', sat: 0.66 },
-  ];
   app.innerHTML = `
   <section class="hero">
     <div>
-      <h1>Dinner plans that work for the whole group.</h1>
-      <p class="lede">Share one link. Everyone adds their own budget, diet and cravings. Group Dine finds the place that fits all of you, shows what each person can order, then splits the bill fairly.</p>
-      <div class="panel" style="max-width:440px">
+      <h1>Eat out as a student group, for less.</h1>
+      <p class="lede">Everyone verifies their college email and says what they can spend and eat. Group Dine finds the table that works for all of you. Then the whole table pays through Swiggy Dineout together: the restaurant's Dineout offer comes off, and a student group reward comes back.</p>
+      <div class="panel" style="max-width:460px">
         <label class="f" for="hn" style="margin-top:0">Your name</label><input id="hn" type="text" maxlength="30" autocomplete="given-name" placeholder="e.g. Satrajit">
         <label class="f" for="ht">What's the plan?</label><input id="ht" type="text" maxlength="60" value="Friday dinner">
-        <button class="btn primary block" id="go" style="margin-top:18px;height:50px">Start a group</button>
+        <div id="verify" style="margin-top:18px"></div>
+        <button class="btn primary block" id="go" style="margin-top:14px;height:50px" disabled>Start a group</button>
       </div>
-      <p class="tiny faint" style="margin-top:12px">${config.mode === 'live' ? 'Live mode: real Dineout restaurants, spend estimated from cost for two.' : 'Demo mode uses six made-up restaurants with full menus, so dish-level matching works.'}</p>
+      <p class="tiny faint" style="margin-top:12px">${config.mode === 'live' ? 'Live mode: real Swiggy Dineout restaurants near NIT Calicut.' : 'Demo mode: six made-up restaurants with full menus.'} Student verification and payments are simulated in this prototype.</p>
     </div>
     <div class="demo" aria-hidden="true">
-      <div class="venue best">
-        <div class="top"><div><span class="pill ok flag">Best fit for all 6</span><h3>Spice Route Biryani Co.</h3><div class="meta"><span class="rating">★ 4.4</span><span>Mughlai, North Indian</span><span>3.1 km</span></div></div><div class="fit"><b>94%</b><span>group fit</span></div></div>
-        <div class="body"><div class="plate">${demo.map((p) => `<div class="who">${av(p, '', p.sat >= 1 ? 'var(--ok)' : p.sat >= 0.5 ? 'var(--egg)' : 'var(--bad)')}<span class="lbl">${p.name}</span></div>`).join('')}</div>
-        <ul class="why"><li>Everyone's meal is within their own budget</li><li>Asha and Dev (vegetarian) each have a full meal</li><li>Unlocks 5% back for groups of 5+</li></ul></div>
-        <div class="offer ok"><b>5% back</b><span>about ₹74 across the group</span></div>
+      <div class="stack-card">
+        <div class="row between"><b>Your table of 6</b><span class="pill ok">6 verified students</span></div>
+        <div class="stack-row"><span>Bill at Spice Route</span><b>₹2,342</b></div>
+        <div class="stack-row ok"><span>Dineout Pay: flat 15% off</span><b>−₹351</b></div>
+        <div class="stack-row total"><span>Paid through Swiggy</span><b>₹1,991</b></div>
+        <div class="stack-row bonus"><span>Student group reward, back as Dine Cash</span><b>+₹100</b></div>
+        <p class="tiny faint" style="margin-top:10px">Each person pays only their own share. Nobody fronts the bill.</p>
       </div>
     </div>
   </section>`;
-  $('#go').onclick = guard(async () => {
-    const r = await api('POST', '/sessions', { hostName: $('#hn').value, title: $('#ht').value });
+  let token = null;
+  verifyBlock($('#verify'), (t) => { token = t; $('#go').disabled = !t; });
+  $('#go').onclick = guard(() => withStudent(async () => {
+    const r = await api('POST', '/sessions', { hostName: $('#hn').value, title: $('#ht').value, studentToken: token });
     store.set('tok:' + r.sessionId, r.me.token);
     location.href = '/s/' + r.sessionId;
-  });
+  }, landing));
   $('#hn').focus();
 }
 
@@ -99,14 +138,16 @@ async function joinScreen() {
   try { title = (await api('GET', `/sessions/${SID}`)).title; } catch { /* shown below */ }
   app.innerHTML = `<section class="hero" style="grid-template-columns:1fr"><div style="max-width:520px">
     <h1>You're invited to ${esc(title)}.</h1>
-    <p class="lede">Add your name, then tell the group what you can eat and spend. Nobody sees your exact budget. It's only used to find places that work for everyone.</p>
-    <div class="panel"><label class="f" for="jn" style="margin-top:0">Your name</label><input id="jn" type="text" maxlength="30" autocomplete="given-name"><button class="btn primary block" id="jb" style="margin-top:16px;height:50px">Join the group</button></div>
+    <p class="lede">Verify your college email, then tell the group what you can eat and spend. Nobody sees your exact budget or your email.</p>
+    <div class="panel"><label class="f" for="jn" style="margin-top:0">Your name</label><input id="jn" type="text" maxlength="30" autocomplete="given-name"><div id="verify" style="margin-top:18px"></div><button class="btn primary block" id="jb" style="margin-top:14px;height:50px" disabled>Join the group</button></div>
   </div></section>`;
-  $('#jb').onclick = guard(async () => {
-    const r = await api('POST', `/sessions/${SID}/join`, { name: $('#jn').value });
+  let token = null;
+  verifyBlock($('#verify'), (t) => { token = t; $('#jb').disabled = !t; });
+  $('#jb').onclick = guard(() => withStudent(async () => {
+    const r = await api('POST', `/sessions/${SID}/join`, { name: $('#jn').value, studentToken: token });
     store.set('tok:' + SID, r.me.token);
     session(SID);
-  });
+  }, joinScreen));
   $('#jn').focus();
 }
 
@@ -140,7 +181,7 @@ function render() {
 
 function renderSteps() {
   const order = ['gather', 'booked', 'billed', 'settled'];
-  const names = { gather: 'Choose', booked: 'Booked', billed: 'Split', settled: 'Rewards' };
+  const names = { gather: 'Choose', booked: 'Booked', billed: 'Pay', settled: 'Rewards' };
   const at = order.indexOf(V.stage);
   $('#steps').innerHTML = `<div class="steps" aria-label="Progress">${order.map((k, i) => `${i ? '<span class="sep"></span>' : ''}<span class="s ${i === at ? 'on' : i < at ? 'done' : ''}" ${i === at ? 'aria-current="step"' : ''}><i>${i < at ? '✓' : i + 1}</i>${names[k]}</span>`).join('')}</div>`;
 }
@@ -160,8 +201,10 @@ function renderShare() {
 
 function renderMembers() {
   const ready = (p) => p.budget && p.diet;
-  $('#members').innerHTML = `<div class="row between"><h2>Who's coming</h2><span class="pill ${V.readyCount === V.people.length ? 'ok' : 'plain'}">${V.readyCount}/${V.people.length} ready</span></div><div style="margin-top:8px">` +
-    V.people.map((p) => `<div class="person">${av(p)}<div class="grow"><div class="nm">${esc(p.name)} ${p.id === V.me.id ? '<span class="faint small">(you)</span>' : ''}</div><div class="tiny faint">${p.isHost ? 'Host' : 'Guest'}</div></div>${ready(p) ? `${markFor(p.diet)}<span class="pill ok">Ready</span>` : '<span class="tiny faint row" style="gap:6px">Choosing <span class="dots"><i></i><i></i><i></i></span></span>'}</div>`).join('') + '</div>';
+  const verified = V.people.filter((p) => p.verified).length;
+  $('#members').innerHTML = `<div class="row between"><h2>Who's coming</h2><span class="pill ${V.readyCount === V.people.length ? 'ok' : 'plain'}">${V.readyCount}/${V.people.length} ready</span></div>
+    <p class="tiny" style="color:var(--ok);margin-top:4px">${verified} of ${V.people.length} verified students${V.captured?.institutions?.length ? `, ${esc(V.captured.institutions.join(', '))}` : ''}</p><div style="margin-top:4px">` +
+    V.people.map((p) => `<div class="person">${av(p)}<div class="grow"><div class="nm">${esc(p.name)} ${p.id === V.me.id ? '<span class="faint small">(you)</span>' : ''}</div><div class="tiny faint">${p.verified ? '<span style="color:var(--ok)">✓ Student</span>' : 'Not verified'}${p.isHost ? ', host' : ''}</div></div>${ready(p) ? `${markFor(p.diet)}<span class="pill ok">Ready</span>` : '<span class="tiny faint row" style="gap:6px">Choosing <span class="dots"><i></i><i></i><i></i></span></span>'}</div>`).join('') + '</div>';
 }
 
 // ---------------- my choices ----------------
@@ -282,7 +325,7 @@ function renderSwitch() {
   const cls = sw.status === 'infeasible' ? 'bad' : sw.status === 'better_alternative' ? 'warn' : 'ok';
   const changes = (sw.changes || []).map((c) => `<b>${esc(c.name)}</b><span><span class="from">${esc(c.from)}</span> ${esc(c.to)} <span class="faint">(${rs(c.costTo)})</span></span>`).join('');
   const blockers = (sw.blockers || []).map((b) => `<b>${esc(b.name)}</b><span>${esc(b.reason)}</span>`).join('');
-  el.innerHTML = `<div class="switch ${cls}" role="status"><h3>${esc(sw.changedBy || 'Someone')} changed their choices.</h3><p class="small">${esc(sw.headline)}</p>${changes || blockers ? `<div class="chg">${changes}${blockers}</div>` : ''}${sw.alternative && sw.status !== 'still_feasible' && V.me.isHost ? `<button class="btn sm dark" data-pick="${esc(sw.alternative.id)}" style="margin-top:12px">Switch to ${esc(sw.alternative.name)}</button>` : ''}</div>`;
+  el.innerHTML = `<div class="switch compact ${cls}" role="status"><h3>${esc(sw.changedBy || 'Someone')} changed their choices.</h3><p class="small">${esc(sw.headline)}</p>${changes || blockers ? `<div class="chg">${changes}${blockers}</div>` : ''}${sw.alternative && sw.status !== 'still_feasible' && V.me.isHost ? `<button class="btn sm dark" data-pick="${esc(sw.alternative.id)}" style="margin-top:12px">Switch to ${esc(sw.alternative.name)}</button>` : ''}</div>`;
   const b = el.querySelector('[data-pick]');
   if (b) b.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/select`, { venueId: b.dataset.pick }, SID); render(); });
 }
@@ -296,12 +339,13 @@ function venueCard(r, rank) {
   const v = r.venue, isSel = V.selectedVenueId === v.id, o = r.offer;
   const flag = isSel ? '<span class="pill ok flag">Your group\'s pick</span>' : rank === 0 ? `<span class="pill ok flag">Best fit for all ${r.perPerson.length}</span>` : '';
   const offer = o ? (o.eligible
-    ? `<div class="offer ok"><b>${o.percent}% back</b><span>about ${rs(o.estReward)} across the group${r.offerNudged ? ', with small upgrades that stay inside budgets' : ''}</span></div>`
-    : `<div class="offer"><b>${o.percent}% back</b><span class="mute">if you add ${[o.needGuests ? `${o.needGuests} more ${o.needGuests > 1 ? 'people' : 'person'}` : '', o.needSpend ? `${rs(o.needSpend)} more food` : ''].filter(Boolean).join(' and ')}</span></div>`) : '';
+    ? `<div class="offer ok"><b>${o.percent}% back</b><span>student group reward, about ${rs(o.estReward)} for the table${r.offerNudged ? ', with small upgrades that stay inside budgets' : ''}</span></div>`
+    : `<div class="offer"><b>${o.percent}% back</b><span class="mute">student group reward if you add ${[o.needGuests ? `${o.needGuests} more ${o.needGuests > 1 ? 'people' : 'person'}` : '', o.needSpend ? `${rs(o.needSpend)} more food` : ''].filter(Boolean).join(' and ')}</span></div>`) : '';
   return `<article class="venue ${isSel ? 'sel' : rank === 0 ? 'best' : ''}">
     <div class="top"><div>${flag}<h3>${esc(v.name)}</h3><div class="meta">${v.rating ? `<span class="rating">★ ${v.rating}</span>` : ''}<span>${esc((v.cuisines || []).join(', '))}</span>${v.area ? `<span>${esc(v.area)}</span>` : ''}${v.distance ? `<span>${esc(v.distance)}</span>` : ''}${menuBadge(v)}</div>${(v.offers || []).length ? `<div class="prefs" style="margin-top:8px">${v.offers.map((o) => `<span class="pill plain">Dineout: ${esc(o)}</span>`).join('')}</div>` : ''}</div>
       <div class="fit"><b class="num">${r.compat}%</b><span>group fit</span></div></div>
     <div class="body"><div class="plate" aria-label="How happy each person is">${r.perPerson.map((pp) => `<div class="who" title="${esc(pp.name)}: ${pp.satisfied.length} of ${pp.satisfied.length + pp.missed.length} wishes met">${av({ id: pp.personId, name: pp.name }, '', ringFor(pp.sat))}<span class="lbl">${esc(pp.name)}</span></div>`).join('')}</div>
+      <div class="avail" data-avail="${esc(v.id)}">${availHtml(v.id)}</div>
       <ul class="why">${r.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
       <details style="margin-top:12px"><summary>What each person could order</summary><div class="orders">
       ${r.perPerson.map((pp) => `<div class="order">${av({ id: pp.personId, name: pp.name }, 's')}<div class="items"><b>${esc(pp.name)}</b>${pp.meal.items.map((i) => `<div>${mark(i.diet)}${esc(i.name)}</div>`).join('')}<div class="prefs">${pp.satisfied.map((p) => `<span class="pill ok">${esc(p.label)}</span>`).join('')}${pp.missed.map((p) => `<span class="pill warn">No ${esc(p.label)}</span>`).join('')}${pp.dietUnverified ? '<span class="pill warn">Diet not verified</span>' : ''}</div></div><div class="cost">${rs(pp.cost)}<span>of ${rs(pp.budget)}</span></div></div>`).join('')}
@@ -334,7 +378,33 @@ function renderResults() {
   if (config.mode === 'live' && V.me.isHost) html += `<div class="panel"><h3>Search other real restaurants</h3><div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="lq" type="text" placeholder="biryani, cafe, rooftop" maxlength="60"><button id="lsearch" class="btn">Search</button></div><p class="tiny faint">Replaces the list with Dineout results for your search. Menus are borrowed from each restaurant's Swiggy delivery listing when one exists.</p></div>`;
   el.innerHTML = html;
   for (const b of $$('[data-select]', el)) b.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/select`, { venueId: b.dataset.select }, SID); render(); $('#book')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  loadAvailability(ranked.slice(0, 3).map((r) => r.venue.id));
   if ($('#lsearch')) $('#lsearch').onclick = guard(async () => { await api('POST', `/sessions/${SID}/live-venues`, { query: $('#lq').value }, SID); toast('Searching Dineout. Results appear as menus load.'); });
+}
+
+// ---------------- live availability (free tables, parking) ----------------
+const avail = {}; // venueId -> data | 'loading'
+function availHtml(id) {
+  const a = avail[id];
+  if (!a) return '';
+  if (a === 'loading') return '<span class="tiny faint">Checking free tables…</span>';
+  if (a.error) return `<span class="tiny faint">${esc(a.error)}</span>`;
+  const times = a.count ? `<b>Free tables today:</b> ${a.next.map(esc).join(', ')}${a.count > a.next.length ? ` <span class="faint">and ${a.count - a.next.length} more</span>` : ''}` : '<b>No tables left today.</b> Try another day when booking.';
+  return `<span class="small">${times}</span>${a.parking === true ? ' <span class="pill plain">Parking</span>' : ''}${a.source === 'live' ? ' <span class="pill ok">Live</span>' : ''}`;
+}
+let availTimer;
+function loadAvailability(ids) {
+  const todo = ids.filter((id) => !avail[id]);
+  if (!todo.length) return;
+  for (const id of todo) avail[id] = 'loading';
+  clearTimeout(availTimer);
+  availTimer = setTimeout(async () => {
+    try {
+      const r = await api('GET', `/sessions/${SID}/availability?venues=${todo.map(encodeURIComponent).join(',')}`, null, SID);
+      for (const id of todo) avail[id] = r.venues[id] || { error: 'Times unavailable' };
+    } catch { for (const id of todo) avail[id] = { error: 'Times unavailable' }; }
+    for (const el of $$('[data-avail]')) el.innerHTML = availHtml(el.dataset.avail);
+  }, 300);
 }
 
 // ---------------- booking ----------------
@@ -365,6 +435,7 @@ function renderBook() {
     return;
   }
   const b = V.booking;
+  if (V.settlement) { el.innerHTML = ''; return; } // the "Paid to …" card replaces it
   el.innerHTML = `<div class="confirm"><span class="tick" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><h2>Table booked at ${esc(b.venueName)}</h2><p class="mute small">${b.dateStr ? esc(new Date(b.dateStr + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })) + ', ' + esc(b.displayTime) + '. ' : ''}${b.guests} people. Booking ${esc(b.orderId || '')}${b.mode === 'simulated' ? ' (demo)' : ''}</p></div></div>`;
 }
 
@@ -381,7 +452,9 @@ const loadSlots = guard(async () => {
   renderBook();
 });
 
-// ---------------- bill ----------------
+// ---------------- pay together (one Dineout Pay settlement) ----------------
+// The split decides how much each verified member pays into ONE payment to the restaurant through
+// Swiggy. Dish prices only set the proportions; the money is what Swiggy charges after the offer.
 let billDraft = null;
 function prefillBill() {
   const items = [];
@@ -392,13 +465,13 @@ function prefillBill() {
       if (ex) ex.consumers.push(pp.personId); else items.push({ name: it.name, price: it.price * 1, consumers: [pp.personId], w: {}, diet: it.diet });
     }
   }
-  return { items: items.length ? items : [{ name: '', price: '', consumers: [], w: {} }], total: '', mode: 'items', adj: {}, vpa: '', receipt: null, wOpen: {} };
+  return { items: items.length ? items : [{ name: '', price: '', consumers: [], w: {} }], total: '', mode: 'items', adj: {}, wOpen: {} };
 }
 
 function renderBill() {
   const el = $('#bill');
-  if (V.stage === 'gather') { el.innerHTML = ''; el.dataset.mounted = ''; return; }
-  if (!V.me.isHost) { el.innerHTML = V.bill ? '' : '<div class="panel empty"><div class="ill">🧾</div><h2>Your share shows up here after dinner</h2><p class="mute">The host adds the bill. You\'ll see exactly what you owe and why.</p></div>'; return; }
+  if (V.stage !== 'booked') { el.innerHTML = ''; el.dataset.mounted = ''; return; }
+  if (!V.me.isHost) { el.innerHTML = '<div class="panel empty"><div class="ill">🧾</div><h2>Your share shows up here after dinner</h2><p class="mute">The host enters the bill once. You\'ll pay only your own share through Swiggy, with the Dineout offer already taken off.</p></div>'; return; }
   if (el.dataset.mounted) return;
   el.dataset.mounted = '1';
   billDraft ??= prefillBill();
@@ -408,18 +481,17 @@ function renderBill() {
 function drawBill() {
   const el = $('#bill'), d = billDraft, ppl = V.people;
   const sub = d.items.reduce((t, i) => t + (Number(i.price) || 0), 0);
-  const locked = V.rewards?.released;
-  el.innerHTML = `<div class="panel"><div class="row between"><h2>Split the bill</h2><div class="seg"><button data-mode="items" class="${d.mode === 'items' ? 'on' : ''}">By what each had</button><button data-mode="equal" class="${d.mode === 'equal' ? 'on' : ''}">Equally</button></div></div>
-    <p class="small mute">${d.mode === 'items' ? 'We filled in the meals from your plan. Fix anything that changed, and tap everyone who shared a dish. Tax is shared in proportion to what each person ate.' : 'The total is divided equally between everyone.'}</p>
-    ${d.items.map((it, k) => `<div class="item" data-k="${k}"><div class="row"><input type="text" data-f="name" placeholder="Dish" value="${esc(it.name)}" maxlength="60" aria-label="Dish name"><input type="number" class="price" data-f="price" placeholder="₹" min="0" step="0.01" value="${esc(it.price)}" aria-label="Price in rupees"><button class="x" data-rm="${k}" aria-label="Remove ${esc(it.name || 'item')}">✕</button></div>
-      ${d.mode === 'items' ? `<div class="chips">${ppl.map((p) => { const on = it.consumers.includes(p.id); return `<button class="chip ${on ? 'on' : ''}" data-c="${esc(p.id)}" aria-pressed="${on}">${esc(p.name)}${on && d.wOpen[k] ? ` <input class="w" type="number" data-w="${esc(p.id)}" value="${it.w[p.id] || 1}" min="0.5" step="0.5" aria-label="${esc(p.name)}'s share">` : ''}</button>`; }).join('')}${it.consumers.length > 1 ? `<button class="btn ghost sm" data-wt="${k}">${d.wOpen[k] ? 'Equal shares' : 'Uneven shares'}</button>` : ''}</div>` : ''}</div>`).join('')}
-    <button class="btn sm" id="addI" style="margin-top:12px">Add a dish</button>
-    <div class="row" style="align-items:flex-start;margin-top:4px"><div class="grow" style="min-width:200px"><label class="f" for="tot">Total printed on the bill</label><input id="tot" type="number" min="0" step="0.01" value="${esc(d.total)}" placeholder="${(sub * (1 + V.taxRate)).toFixed(0)} (dishes + ${Math.round(V.taxRate * 100)}% tax)"></div>
-      <div class="grow" style="min-width:200px"><label class="f" for="vpa">Your UPI ID, so friends can pay you</label><input id="vpa" type="text" value="${esc(d.vpa)}" placeholder="name@okbank" maxlength="60"></div></div>
-    <details style="margin-top:16px"><summary>Adjust someone's share by hand</summary><p class="tiny faint">Amounts must add up to ₹0. For example, +50 for one person and −50 for another.</p>${ppl.map((p) => `<div class="row" style="margin-top:8px;flex-wrap:nowrap">${av(p, 's')}<span class="grow">${esc(p.name)}</span><input type="number" data-a="${esc(p.id)}" style="width:120px" step="0.01" value="${esc(d.adj[p.id] || '')}" placeholder="± ₹"></div>`).join('')}</details>
-    <label class="f">Photo of the bill <span class="faint">(checked before rewards are paid)</span></label>
-    <div class="upload"><input type="file" id="rc" accept="image/*,application/pdf" aria-label="Upload bill photo"><button class="btn sm" id="sample">Use sample bill</button><button class="btn sm ghost" id="reuse">Try a reused bill</button><span class="small mute grow">${d.receipt ? '📎 ' + esc(d.receipt.name) : ''}</span></div>
-    <button class="btn primary block" id="calc" style="margin-top:18px;height:50px" ${locked ? 'disabled' : ''}>Split and check the bill</button><p class="small" id="billErr" style="color:var(--bad)"></p></div>`;
+  const offers = V.selected?.venue?.offers || [];
+  el.innerHTML = `<div class="panel"><h2>Pay the restaurant through Swiggy</h2>
+    <p class="small mute" style="margin-top:6px">Enter the total from the restaurant's bill. Swiggy pays the restaurant once through Dineout Pay${offers.length ? ` (${esc(offers.join(', '))})` : ''}, and each person pays only their own share into it.</p>
+    <label class="f" for="tot">Bill total <span class="faint">(from the restaurant)</span></label>
+    <input id="tot" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(d.total)}" placeholder="e.g. ${(sub * (1 + V.taxRate)).toFixed(0)}">
+    <div class="row between" style="margin-top:18px"><h3>Who had what</h3><div class="seg"><button data-mode="items" class="${d.mode === 'items' ? 'on' : ''}">By dish</button><button data-mode="equal" class="${d.mode === 'equal' ? 'on' : ''}">Equally</button></div></div>
+    <p class="small mute">${d.mode === 'items' ? 'Filled in from your plan. Tap everyone who shared a dish. This only sets who pays what share of the bill above.' : 'Everyone pays the same share.'}</p>
+    ${d.mode === 'items' ? d.items.map((it, k) => `<div class="item" data-k="${k}"><div class="row"><input type="text" data-f="name" placeholder="Dish" value="${esc(it.name)}" maxlength="60" aria-label="Dish name"><input type="number" inputmode="decimal" class="price" data-f="price" placeholder="₹" min="0" step="0.01" value="${esc(it.price)}" aria-label="Menu price"><button class="x" data-rm="${k}" aria-label="Remove ${esc(it.name || 'dish')}">✕</button></div>
+      <div class="chips">${ppl.map((p) => { const on = it.consumers.includes(p.id); return `<button class="chip ${on ? 'on' : ''}" data-c="${esc(p.id)}" aria-pressed="${on}">${esc(p.name)}${on && d.wOpen[k] ? ` <input class="w" type="number" data-w="${esc(p.id)}" value="${it.w[p.id] || 1}" min="0.5" step="0.5" aria-label="${esc(p.name)}'s share">` : ''}</button>`; }).join('')}${it.consumers.length > 1 ? `<button class="btn ghost sm" data-wt="${k}">${d.wOpen[k] ? 'Equal shares' : 'Uneven shares'}</button>` : ''}</div></div>`).join('') + '<button class="btn sm" id="addI" style="margin-top:12px">Add a dish</button>' : ''}
+    <details style="margin-top:16px"><summary>Adjust someone's share by hand</summary><p class="tiny faint">Amounts must add up to ₹0, e.g. +50 for one person and −50 for another.</p>${ppl.map((p) => `<div class="row" style="margin-top:8px;flex-wrap:nowrap">${av(p, 's')}<span class="grow">${esc(p.name)}</span><input type="number" data-a="${esc(p.id)}" style="width:120px" step="0.01" value="${esc(d.adj[p.id] || '')}" placeholder="± ₹"></div>`).join('')}</details>
+    <button class="btn primary block" id="calc" style="margin-top:18px;height:50px">Get everyone's share</button><p class="small" id="billErr" style="color:var(--bad)"></p></div>`;
   for (const b of $$('[data-mode]', el)) b.onclick = () => { d.mode = b.dataset.mode; drawBill(); };
   for (const row of $$('.item', el)) {
     const k = Number(row.dataset.k), it = d.items[k];
@@ -431,72 +503,76 @@ function drawBill() {
     const wt = row.querySelector('[data-wt]');
     if (wt) wt.onclick = () => { d.wOpen[k] = !d.wOpen[k]; drawBill(); };
   }
-  $('#addI').onclick = () => { d.items.push({ name: '', price: '', consumers: [], w: {} }); drawBill(); el.querySelector('.item:last-of-type input')?.focus(); };
+  if ($('#addI')) $('#addI').onclick = () => { d.items.push({ name: '', price: '', consumers: [], w: {} }); drawBill(); el.querySelector('.item:last-of-type input')?.focus(); };
   $('#tot').oninput = (e) => (d.total = e.target.value);
-  $('#vpa').oninput = (e) => (d.vpa = e.target.value);
   for (const a of $$('[data-a]', el)) a.oninput = () => (d.adj[a.dataset.a] = a.value);
-  $('#rc').onchange = async (e) => {
-    const f = e.target.files[0];
-    if (!f) return;
-    let hash;
-    try { hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join(''); } catch { hash = `${f.name}-${f.size}-${f.lastModified}`; }
-    d.receipt = { name: f.name, hash }; drawBill();
-  };
-  $('#sample').onclick = () => { d.receipt = { name: 'sample-bill.jpg', hash: 'sample-' + V.id }; drawBill(); };
-  $('#reuse').onclick = () => { d.receipt = { name: 'old-bill.jpg', hash: 'old-bill-reused' }; drawBill(); };
   $('#calc').onclick = async () => {
-    const body = {
-      mode: d.mode, billTotal: d.total === '' ? null : d.total, vpa: d.vpa, receipt: d.receipt,
-      items: d.items.filter((i) => i.name || i.price).map((i, k) => ({ name: i.name || 'Dish', price: i.price, consumers: d.mode === 'equal' ? [V.me.id] : i.consumers.map((id) => (d.wOpen[d.items.indexOf(i)] ? { id, w: i.w[id] || 1 } : id)) })),
-      adjustments: Object.fromEntries(Object.entries(d.adj).filter(([, v]) => Number(v))),
-    };
-    try { V = await api('POST', `/sessions/${SID}/bill`, body, SID); $('#billErr').textContent = ''; render(); $('#settle').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    if (!Number(d.total)) { $('#billErr').textContent = 'Enter the bill total from the restaurant.'; $('#tot').focus(); return; }
+    const items = d.mode === 'equal'
+      ? [{ name: 'Bill', price: d.total, consumers: [V.me.id] }]
+      : d.items.filter((i) => i.name || i.price).map((i) => ({ name: i.name || 'Dish', price: i.price, consumers: i.consumers.map((id) => (d.wOpen[d.items.indexOf(i)] ? { id, w: i.w[id] || 1 } : id)) }));
+    try { V = await api('POST', `/sessions/${SID}/bill`, { mode: d.mode, billTotal: d.total, items, adjustments: Object.fromEntries(Object.entries(d.adj).filter(([, v]) => Number(v))) }, SID); $('#billErr').textContent = ''; render(); $('#settle').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     catch (err) { $('#billErr').textContent = err.message; }
   };
 }
 
-// ---------------- settle ----------------
 function renderSettle() {
   const el = $('#settle');
   if (!V.bill) { el.innerHTML = ''; return; }
-  const { split, verification } = V.bill;
-  const me = V.me.id, host = V.me.isHost;
-  const hasAdj = split.perPerson.some((x) => x.adjustmentPaise);
-  const st = (id) => V.payments[id]?.status;
-  const pill = (s) => ({ owed: '<span class="pill warn">To pay</span>', claimed: '<span class="pill plain">Says paid</span>', confirmed: '<span class="pill ok">Paid</span>' }[s] || '');
-  const vt = { verified: ['ok', 'Bill checked'], needs_review: ['warn', 'Bill needs a closer look'], rejected: ['bad', 'Bill didn\'t pass the checks'] }[verification.result];
+  const { settlement: st, pricing } = V.bill;
+  const me = V.me.id;
+  const paid = Object.values(V.payments).filter((p) => p.status === 'paid').length, total = V.people.length;
+  const mine = st.perPerson.find((p) => p.id === me);
+  const myPay = V.payments[me];
+  const venue = V.selected?.venue || {};
+  const g = V.bill.groupOffer;
+  const name = (id) => V.people.find((x) => x.id === id)?.name || '';
   el.innerHTML = `
-    <div class="panel"><h2>Who pays what</h2>
-      <table class="tbl" style="margin-top:12px"><thead><tr><th>Person</th><th class="n hide-s">Food</th><th class="n hide-s">Tax</th>${hasAdj ? '<th class="n hide-s">Adjusted</th>' : ''}<th class="n">Pays</th><th class="n"></th></tr></thead><tbody>
-      ${split.perPerson.map((p) => { const nm = V.people.find((x) => x.id === p.id)?.name || p.name; return `<tr><td><div class="row" style="flex-wrap:nowrap">${av({ id: p.id, name: nm }, 's')}<div><b>${esc(nm)}</b>${p.lines.length ? `<details><summary class="tiny">${p.lines.length} dish${p.lines.length > 1 ? 'es' : ''}</summary><div class="tiny mute">${p.lines.map((l) => `<div>${esc(l.name)}${l.sharedWith ? ` <span class="faint">(shared by ${l.sharedWith + 1})</span>` : ''}: ${rs2(l.sharePaise)}</div>`).join('')}</div></details>` : ''}</div></div></td><td class="n hide-s">${rs2(p.foodPaise)}</td><td class="n hide-s">${rs2(p.extrasPaise)}</td>${hasAdj ? `<td class="n hide-s">${p.adjustmentPaise ? rs2(p.adjustmentPaise) : ''}</td>` : ''}<td class="n"><b class="num" style="font-size:17px">${rs2(p.totalPaise)}</b></td><td class="n"><div class="act">${pill(st(p.id))}${p.id === me && st(p.id) === 'owed' ? `<button class="btn sm primary" data-upi>Pay by UPI</button><button class="btn sm" data-pay>I've paid</button>` : ''}${host && st(p.id) === 'claimed' ? `<button class="btn sm dark" data-confirm="${esc(p.id)}">Got it</button>` : ''}</div></td></tr>`; }).join('')}
-      </tbody><tfoot><tr><td>Total</td><td class="n hide-s">${rs2(split.subtotalPaise)}</td><td class="n hide-s">${rs2(split.extrasPaise)}</td>${hasAdj ? '<td class="hide-s"></td>' : ''}<td class="n">${rs2(split.totalPaise)}</td><td class="n">${split.sumMatches ? '<span class="pill ok">Adds up</span>' : '<span class="pill bad">Doesn\'t add up</span>'}</td></tr></tfoot></table>
-      ${split.warnings.map((w) => `<p class="small" style="color:var(--warn)">${esc(w)}</p>`).join('')}
-      <p class="tiny faint" style="margin-top:12px">"Pay by UPI" opens your UPI app with the amount filled in. Nobody's money is pulled automatically; the host confirms each payment.</p></div>
-    <div class="panel"><div class="verdict"><span class="ic ${vt[0]}">${vt[0] === 'ok' ? '✓' : '!'}</span><h2>${vt[1]}</h2><span class="sim">demo checks</span></div>
-      <ul class="checks">${verification.checks.map((c) => `<li><span class="ic ${c.pass ? 'ok' : c.severity === 'warn' ? 'warn' : 'bad'}">${c.pass ? '✓' : '!'}</span><span>${esc(c.label)}<br><span class="small faint">${esc(c.detail)}</span></span></li>`).join('')}</ul></div>
-    ${renderRewards(host)}`;
-  const pay = el.querySelector('[data-pay]');
-  if (pay) pay.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/pay`, {}, SID); render(); });
-  const upi = el.querySelector('[data-upi]');
-  if (upi) upi.onclick = guard(async () => { const r = await api('GET', `/sessions/${SID}/upi`, null, SID); location.href = r.link; });
-  for (const b of $$('[data-confirm]', el)) b.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/confirm-payment`, { personId: b.dataset.confirm }, SID); render(); });
-  const rel = el.querySelector('#rel');
-  if (rel) rel.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/release-rewards`, {}, SID); render(); });
+    ${V.settlement ? `<div class="confirm"><span class="tick" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><h2>Paid to ${esc(V.booking.venueName)}</h2><p class="mute small">${rs2(V.settlement.paidPaise)} through Swiggy Dineout Pay, in one payment. Ref ${esc(V.settlement.ref)} (demo).</p></div></div>` : ''}
+    <div class="stack-card">
+      <div class="row between"><h2>Your table's price</h2><span class="pill ok">${V.captured.verifiedStudents} verified students</span></div>
+      <div class="stack-row"><span>Restaurant bill</span><b>${rs2(st.billTotalPaise)}</b></div>
+      <div class="stack-row ${st.discountPaise ? 'ok' : ''}"><span>${esc(pricing.label)}</span><b>${st.discountPaise ? '−' + rs2(st.discountPaise) : '₹0'}</b></div>
+      <div class="stack-row total"><span>Paid through Swiggy</span><b>${rs2(st.billToPayPaise)}</b></div>
+      ${g ? (V.captured.verifiedStudents < g.minGuests && !V.rewards
+        ? `<div class="stack-row"><span class="mute">${esc(g.label)} needs ${g.minGuests}+ verified students. This table has ${V.captured.verifiedStudents}.</span><b class="faint">–</b></div>`
+        : `<div class="stack-row bonus"><span>${esc(g.label)}${V.rewards ? '' : `, once all ${total} have paid`}</span><b>${V.rewards?.released ? '+' + rs2(V.rewards.totalPaise) : `${g.percent}% back`}</b></div>`) : ''}
+      ${pricing.cashback ? `<p class="tiny faint">Plus ${pricing.cashback}% cashback under Dineout's own terms (not counted here).</p>` : ''}
+      ${pricing.source === 'demo' ? '<p class="tiny faint" style="margin-top:8px">Demo pricing from the restaurant\'s listed offer. With live carts on, Swiggy prices the bill itself.</p>' : ''}${pricing.note ? `<p class="tiny" style="color:var(--warn)">${esc(pricing.note)}</p>` : ''}
+    </div>
+    ${mine && myPay ? `<div class="panel mypay"><div class="row between" style="align-items:flex-end"><div><p class="small mute" style="margin:0">Your share</p><b class="num" style="font-size:40px;line-height:1">${rs2(mine.payPaise)}</b>${mine.discountPaise ? `<p class="small" style="color:var(--ok);margin:4px 0 0">You save ${rs2(mine.discountPaise)}</p>` : ''}</div>${myPay.status === 'paid' ? '<span class="pill ok">Paid</span>' : ''}</div>
+      ${myPay.status !== 'paid' ? `<button class="btn primary block" id="payMine" style="margin-top:14px;height:54px;font-size:17px">Pay ${rs2(mine.payPaise)} with UPI</button><p class="tiny faint" style="text-align:center;margin-top:6px">Demo payment. Nothing is charged in this prototype.</p>` : `<p class="tiny faint" style="margin-top:8px">Paid, ref ${esc(myPay.ref)}.</p>`}</div>` : ''}
+    <div class="panel"><div class="row between"><h2>Everyone's share</h2><span class="pill ${paid === total ? 'ok' : 'plain'}">${paid}/${total} paid</span></div>
+      <p class="small mute">${V.settlement ? 'Everyone paid their own share. Nobody fronted the bill.' : 'Swiggy pays the restaurant as soon as everyone has paid their share.'}</p>
+      <table class="tbl" style="margin-top:8px"><thead><tr><th>Person</th><th class="n hide-s">Share of bill</th><th class="n hide-s">Offer</th><th class="n">Pays</th><th class="n"></th></tr></thead><tbody>
+      ${st.perPerson.map((p) => `<tr><td><div class="row" style="flex-wrap:nowrap">${av({ id: p.id, name: name(p.id) }, 's')}<div><b>${esc(name(p.id))}</b>${p.lines.length ? `<details><summary class="tiny">${p.lines.length} dish${p.lines.length > 1 ? 'es' : ''}</summary><div class="tiny mute">${p.lines.map((l) => `<div>${esc(l.name)}${l.sharedWith ? ` <span class="faint">(shared by ${l.sharedWith + 1})</span>` : ''}</div>`).join('')}</div></details>` : ''}</div></div></td><td class="n hide-s">${rs2(p.totalPaise)}</td><td class="n hide-s" style="color:var(--ok)">${p.discountPaise ? '−' + rs2(p.discountPaise) : ''}</td><td class="n"><b class="num" style="font-size:17px">${rs2(p.payPaise)}</b></td><td class="n"><div class="act">${V.payments[p.id]?.status === 'paid' ? '<span class="pill ok">Paid</span>' : '<span class="pill warn">Due</span>'}</div></td></tr>`).join('')}
+      </tbody><tfoot><tr><td>Total</td><td class="n hide-s">${rs2(st.billTotalPaise)}</td><td class="n hide-s">${st.discountPaise ? '−' + rs2(st.discountPaise) : ''}</td><td class="n">${rs2(st.payTotalPaise)}</td><td class="n"><span class="pill ${st.payTotalPaise === st.billToPayPaise ? 'ok' : 'bad'}">${st.payTotalPaise === st.billToPayPaise ? 'Adds up' : 'Mismatch'}</span></td></tr></tfoot></table></div>
+    ${renderRewards()}
+    ${V.me.isHost ? renderCaptured() : ''}`;
+  const pay = el.querySelector('#payMine');
+  if (pay) pay.onclick = guard(async () => { pay.disabled = true; pay.textContent = 'Paying…'; V = await api('POST', `/sessions/${SID}/pay`, {}, SID); render(); });
 }
 
-function renderRewards(host) {
+function renderRewards() {
   const r = V.rewards;
-  if (r) {
-    if (!r.eligible) return `<div class="panel"><h2>No group reward this time</h2><p class="mute">${esc(r.reason)}.</p></div>`;
-    return `<div class="reward"><div class="row between"><h2>Group reward unlocked</h2><span class="sim" style="color:rgba(255,255,255,.7);border-color:rgba(255,255,255,.3)">demo ledger</span></div><div class="big num">${rs2(r.totalPaise)}</div><p class="faint small">${r.percent}% of what each person ate, credited as Dine Cash.</p>
-      <table style="margin-top:12px"><tbody>${r.perPerson.map((p) => `<tr><td>${esc(V.people.find((x) => x.id === p.id)?.name || p.name)}</td><td style="text-align:right" class="num">${rs2(p.rewardPaise)}${p.capped ? ' <span class="faint tiny">(max)</span>' : ''}</td></tr>`).join('')}</tbody></table>
-      <p class="tiny faint" style="margin-top:12px">Dineout can't credit wallets today. This shows what a restaurant-funded group reward would look like.</p></div>`;
-  }
-  const unpaid = Object.values(V.payments).filter((p) => p.status !== 'confirmed').length;
-  const ok = V.bill.verification.result === 'verified';
-  return `<div class="panel"><h2>Group reward</h2><p class="mute small">Paid out once the bill passes the checks and everyone has paid.</p>
-    <ul class="checks"><li><span class="ic ${ok ? 'ok' : 'todo'}">${ok ? '✓' : ''}</span><span>Bill checked</span></li><li><span class="ic ${unpaid ? 'todo' : 'ok'}">${unpaid ? '' : '✓'}</span><span>Everyone has paid${unpaid ? ` <span class="faint">(${unpaid} to go)</span>` : ''}</span></li></ul>
-    ${host ? `<button class="btn primary block" id="rel" style="margin-top:16px;height:50px" ${ok && !unpaid ? '' : 'disabled'}>Release rewards</button>` : ''}</div>`;
+  if (!r) return '';
+  if (!r.eligible) return `<div class="panel"><h2>No student group reward this time</h2><p class="mute">${esc(r.reason)}.</p></div>`;
+  return `<div class="reward"><div class="row between"><h2>Student group reward</h2><span class="sim" style="color:rgba(255,255,255,.7);border-color:rgba(255,255,255,.3)">demo ledger</span></div><div class="big num">${rs2(r.totalPaise)}</div><p class="faint small">${r.percent}% of what each verified student paid through Swiggy, credited as Dine Cash.</p>
+    <table style="margin-top:12px"><tbody>${r.perPerson.map((p) => `<tr><td>${esc(V.people.find((x) => x.id === p.id)?.name || p.name)}</td><td style="text-align:right" class="num">${rs2(p.rewardPaise)}${p.capped ? ' <span class="faint tiny">(max)</span>' : ''}</td></tr>`).join('')}</tbody></table>
+    <p class="tiny faint" style="margin-top:12px">Paid on money that actually reached the restaurant through Swiggy, so a padded bill always costs more than it earns. Dineout can't credit wallets through MCP today; this is the proposed reward.</p></div>`;
+}
+
+/** Host-only: what this one dinner brought Swiggy. Useful in the demo for the business case. */
+function renderCaptured() {
+  const c = V.captured;
+  return `<details class="panel"><summary>What this table brought Swiggy</summary>
+    <div class="captured">
+      <div><b class="num">${c.verifiedStudents}</b><span>verified student users</span></div>
+      <div><b class="num">${c.booked ? 1 : 0}</b><span>Dineout booking</span></div>
+      <div><b class="num">${rs2(c.dineoutPayPaise)}</b><span>through Dineout Pay</span></div>
+      <div><b class="num">${rs2(c.rewardsPaise)}</b><span>Dine Cash issued, spent on Swiggy</span></div>
+    </div>
+    <p class="tiny faint">Without this, one person books and pays and the rest of the table never touch Swiggy.</p></details>`;
 }
 
 // ---------------- phone action dock ----------------

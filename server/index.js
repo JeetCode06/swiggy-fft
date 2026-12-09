@@ -6,11 +6,12 @@ import url from 'node:url';
 import QRCode from 'qrcode';
 import { VENUES, fixtureSlots } from '../src/data/fixtures.js';
 import { solve, switchReport } from '../src/shared/solver.js';
-import { computeSplit, upiPayLink } from '../src/shared/split.js';
-import { computeRewards, verifyBill } from '../src/shared/rewards.js';
+import { computeRewards } from '../src/shared/rewards.js';
 import { toPaise, TAX_RATE, DIETS, CUISINES, CRAVINGS } from '../src/shared/model.js';
 import { parsePrefs, aiEnabled } from './ai.js';
-import { getSession, putSession, rid, token, seenHashes, rememberHash } from './store.js';
+import { startVerification, confirmVerification, studentFor } from './verify.js';
+import { computeSettlement, parseDineoutOffer, demoBillToPay } from '../src/shared/settle.js';
+import { getSession, putSession, rid, token } from './store.js';
 
 const ROOT = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 3000);
@@ -32,6 +33,7 @@ let menuCache = {};
 try { menuCache = JSON.parse(fs.readFileSync(MENU_FILE, 'utf8')); } catch { /* none yet */ }
 const saveMenus = () => { try { fs.mkdirSync(path.dirname(MENU_FILE), { recursive: true }); fs.writeFileSync(MENU_FILE, JSON.stringify(menuCache)); } catch { /* best effort */ } };
 
+const STUDENT_REWARD = { label: '5% student group reward (proposed)', percent: 5, minGuests: 4, minSpend: 1000, proposal: true };
 const SEED_QUERIES = (process.env.SWIGGY_SEED_QUERIES || 'restaurants,cafe,family restaurant,fine dining').split(',').map((q) => q.trim()).filter(Boolean);
 const LIVE_TARGET = 12; // usable restaurants to show
 const LIVE_SCAN = 20; // most candidates to check, to stay gentle on the API
@@ -74,7 +76,7 @@ async function loadLive(s, query) {
       if (!v.costForTwo || !v.cuisines.length) {
         try {
           const d = await live.details(v.id, s.liveWhere || undefined);
-          if (d) Object.assign(v, { costForTwo: v.costForTwo || d.costForTwo, estimatedPerHead: v.estimatedPerHead || d.estimatedPerHead, cuisines: v.cuisines.length ? v.cuisines : d.cuisines, rating: v.rating || d.rating });
+          if (d) Object.assign(v, { costForTwo: v.costForTwo || d.costForTwo, estimatedPerHead: v.estimatedPerHead || d.estimatedPerHead, cuisines: v.cuisines.length ? v.cuisines : d.cuisines, rating: v.rating || d.rating, amenities: d.amenities, parking: (d.amenities || []).length ? d.amenities.some((a) => /parking/i.test(a)) : null });
         } catch { /* details are a bonus */ }
       }
       const hit = menuCache[v.id];
@@ -87,6 +89,8 @@ async function loadLive(s, query) {
       v.menuStatus = r.status;
       v.priceUnit = r.priceUnit;
       s.liveStatus.checked += 1;
+      // Real restaurants have no group offer in MCP; this student group reward is the proposal we pitch.
+      v.groupOffer = STUDENT_REWARD;
       if (v.menu.some((i) => i.isMeal) || v.estimatedPerHead) {
         usable.push(v);
         s.liveVenues = [...usable];
@@ -101,6 +105,31 @@ async function loadLive(s, query) {
   }
   s.loading = false;
   putSession(s); broadcast(s.id);
+}
+
+const availCache = new Map(); // `${venueId}:${date}` -> { at, data }
+async function availabilityFor(s, venue, date) {
+  const key = `${venue.id}:${date}`;
+  const hit = availCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60e3) return hit.data;
+  const nowSec = Date.now() / 1000 + 30 * 60; // only tables at least 30 minutes away
+  let slots, parking = null;
+  if (venue.source === 'live') {
+    slots = await live.slots(venue.id, date, s.liveWhere || undefined);
+    if (venue.parking === undefined) {
+      const d = await live.details(venue.id, s.liveWhere || undefined).catch(() => null);
+      venue.parking = d?.amenities ? d.amenities.some((a) => /parking/i.test(a)) : null;
+      venue.amenities = d?.amenities || [];
+    }
+    parking = venue.parking;
+  } else {
+    slots = fixtureSlots(venue.id, date).filter((x) => x.dateStr === date);
+    parking = venue.id.charCodeAt(2) % 2 === 0; // demo
+  }
+  const free = slots.filter((x) => x.availableInventory > 0 && (!x.reservationTime || Number(x.reservationTime) > nowSec));
+  const data = { count: free.length, next: free.slice(0, 4).map((x) => x.displayTime), parking, source: venue.source === 'live' ? 'live' : 'demo' };
+  availCache.set(key, { at: Date.now(), data });
+  return data;
 }
 
 /** get_available_slots: collect every object that carries a slotId, whatever the nesting. */
@@ -170,9 +199,10 @@ const needHost = (s, req) => {
   return me;
 };
 
-function sanitisePerson(p) {
-  const { token: _t, ...rest } = p;
-  return rest;
+function sanitisePerson(p, me) {
+  const { token: _t, student, ...rest } = p;
+  // Everyone sees that a member is a verified student and where from; only you see your own masked email.
+  return { ...rest, verified: !!student, institution: student?.institution || null, ...(me && me.id === p.id && student ? { maskedEmail: student.masked } : {}) };
 }
 
 function view(s, req) {
@@ -190,7 +220,7 @@ function view(s, req) {
     stage: s.stage,
     mode: MODE,
     me: me ? { id: me.id, isHost: me.isHost } : null,
-    people: s.people.map(sanitisePerson),
+    people: s.people.map((p) => sanitisePerson(p, me)),
     readyCount: people.length,
     solution: {
       top: solution.top?.venue.id || null,
@@ -206,7 +236,16 @@ function view(s, req) {
     booking: s.booking,
     bill: s.bill,
     payments: s.payments,
+    settlement: s.settlement || null,
     rewards: s.rewards,
+    captured: {
+      // What this table brings Swiggy (shown in the host's "Swiggy view")
+      verifiedStudents: s.people.filter((p) => p.student).length,
+      institutions: [...new Set(s.people.map((p) => p.student?.institution).filter(Boolean))],
+      booked: !!s.booking,
+      dineoutPayPaise: s.settlement ? s.settlement.paidPaise : 0,
+      rewardsPaise: s.rewards?.released ? s.rewards.totalPaise : 0,
+    },
     taxRate: TAX_RATE,
   };
 }
@@ -252,11 +291,23 @@ async function api(req, res, u) {
   }
 
   // create
+  // ---- student verification (simulated; see server/verify.js) ----
+  if ((r = m('POST', /^\/api\/verify\/start$/))) {
+    const b = await readBody(req);
+    try { return send(res, 200, startVerification(String(b.email || '').slice(0, 120))); } catch (e) { throw new HttpError(e.status || 400, e.message); }
+  }
+  if ((r = m('POST', /^\/api\/verify\/confirm$/))) {
+    const b = await readBody(req);
+    try { return send(res, 200, confirmVerification(b.challengeId, b.code)); } catch (e) { throw new HttpError(e.status || 400, e.message); }
+  }
+
   if ((r = m('POST', /^\/api\/sessions$/))) {
     const b = await readBody(req);
     const name = String(b.hostName || '').trim().slice(0, 30);
     if (!name) throw new HttpError(400, 'Your name is required');
-    const host = { id: rid(3), name, token: token(), isHost: true, joinedAt: Date.now() };
+    const student = studentFor(b.studentToken);
+    if (!student) throw new HttpError(403, 'Verify your college email first');
+    const host = { id: rid(3), name, token: token(), isHost: true, joinedAt: Date.now(), student: { institution: student.institution, masked: student.masked, key: student.emailHash, at: student.at } };
     const s = putSession({
       id: rid(4),
       title: String(b.title || 'Group dinner').slice(0, 60),
@@ -268,6 +319,7 @@ async function api(req, res, u) {
       booking: null,
       bill: null,
       payments: {},
+      settlement: null,
       rewards: null,
       createdAt: Date.now(),
     });
@@ -292,6 +344,20 @@ async function api(req, res, u) {
       return;
     }
 
+    if (req.method === 'GET' && action === 'availability') {
+      // Live tables (and parking, where Dineout lists it) for the top few places, so nobody has to
+      // phone around. Dineout doesn't publish wait times; free reservation slots are the real signal.
+      const date = u.searchParams.get('date') || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const ids = String(u.searchParams.get('venues') || '').split(',').filter(Boolean).slice(0, 3);
+      const out = {};
+      for (const id of ids) {
+        const venue = venuePool(s).find((v) => v.id === id);
+        if (!venue) continue;
+        out[id] = await availabilityFor(s, venue, date).catch((e) => ({ error: e.code === 429 ? 'Swiggy is busy, try again shortly' : 'Times unavailable' }));
+      }
+      return send(res, 200, { date, venues: out });
+    }
+
     if (req.method === 'GET' && action === 'slots') {
       const venueId = u.searchParams.get('venueId');
       const date = u.searchParams.get('date') || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -312,7 +378,10 @@ async function api(req, res, u) {
       const name = String(b.name || '').trim().slice(0, 30);
       if (!name) throw new HttpError(400, 'Your name is required');
       if (s.people.length >= 20) throw new HttpError(409, 'Dineout bookings take at most 20 guests');
-      const p = { id: rid(3), name, token: token(), isHost: false, joinedAt: Date.now() };
+      const student = studentFor(b.studentToken);
+      if (!student) throw new HttpError(403, 'Verify your college email first');
+      if (s.people.some((x) => x.student?.key === student.emailHash)) throw new HttpError(409, 'This college email has already joined this group');
+      const p = { id: rid(3), name, token: token(), isHost: false, joinedAt: Date.now(), student: { institution: student.institution, masked: student.masked, key: student.emailHash, at: student.at } };
       s.people.push(p);
       putSession(s);
       broadcast(s.id);
@@ -403,10 +472,13 @@ async function api(req, res, u) {
       return send(res, 200, view(s, req));
     }
 
+    // ---- after dinner: one settlement through Swiggy Dineout Pay ----
     if (action === 'bill') {
       needHost(s, req);
       if (!s.booking) throw new HttpError(409, 'Book a table first');
-      if (s.rewards?.released) throw new HttpError(409, 'Rewards already released; the bill is final');
+      if (s.settlement) throw new HttpError(409, 'Already settled with the restaurant');
+      if (Object.values(s.payments || {}).some((p) => p.status === 'paid')) throw new HttpError(409, 'Someone has already paid their share, so the bill is locked');
+      if (s.people.some((p) => !p.student)) throw new HttpError(403, 'Everyone must be a verified student to split through Swiggy');
       const people = s.people.map((p) => ({ id: p.id, name: p.name }));
       const items = (Array.isArray(b.items) ? b.items : []).slice(0, 80).map((i, k) => ({
         id: String(k + 1),
@@ -414,39 +486,33 @@ async function api(req, res, u) {
         pricePaise: toPaise(i.price),
         consumers: (i.consumers || []).map((c) => (typeof c === 'string' ? c : { id: c.id, w: c.w })),
       }));
-      if (!items.length) throw new HttpError(400, 'Add at least one item');
-      if (items.some((i) => !Number.isFinite(i.pricePaise) || i.pricePaise <= 0)) throw new HttpError(400, 'Every item needs a price above zero');
       const mode = b.mode === 'equal' ? 'equal' : 'items';
-      const billTotalPaise = b.billTotal != null && b.billTotal !== '' ? toPaise(b.billTotal) : undefined;
+      if (!items.length) throw new HttpError(400, 'Add at least one dish');
+      if (items.some((i) => !Number.isFinite(i.pricePaise) || i.pricePaise <= 0)) throw new HttpError(400, 'Every dish needs a price above zero');
+      const billTotalPaise = toPaise(b.billTotal);
+      if (!(billTotalPaise > 0)) throw new HttpError(400, 'Enter the bill amount the restaurant gave you');
       const adjustments = {};
       for (const [id, v] of Object.entries(b.adjustments || {})) if (Number(v)) adjustments[id] = toPaise(v);
-      let split;
-      try {
-        split = computeSplit({ people, items, mode, billTotalPaise, taxRate: TAX_RATE, adjustments });
-      } catch (e) {
-        throw new HttpError(400, e.message);
+
+      // Price the bill the way Dineout Pay would. Live: create_cart(cartType DINEOUT, billAmount) returns
+      // bill.billToPay with the restaurant's offers applied; it creates a cart only, no payment.
+      // It runs only when ALLOW_LIVE_CART=1; otherwise the restaurant's listed "Flat N% off" is applied.
+      const venue = venuePool(s).find((v) => v.id === s.booking.venueId) || {};
+      const offer = parseDineoutOffer(venue.offers || []);
+      let pricing = { source: 'demo', ...demoBillToPay(billTotalPaise, offer.percent), percent: offer.percent, cashback: offer.cashback, label: offer.percent ? `Flat ${offer.percent}% off with Dineout Pay` : 'No instant Dineout Pay offer at this restaurant' };
+      if (live && venue.source === 'live' && process.env.ALLOW_LIVE_CART === '1') {
+        try {
+          const cart = await live.call('create_cart', { restaurantId: venue.id, cartType: 'DINEOUT', billAmount: billTotalPaise / 100, latitude: (s.liveWhere || LOCATION).latitude, longitude: (s.liveWhere || LOCATION).longitude }, { mutating: true });
+          const toPay = Number(String(cart?.bill?.billToPay ?? cart?.cart?.bill?.billToPay ?? '').replace(/[^\d.]/g, ''));
+          if (toPay > 0 && toPay <= billTotalPaise / 100) pricing = { ...pricing, source: 'swiggy', billToPayPaise: Math.round(toPay * 100), discountPaise: billTotalPaise - Math.round(toPay * 100), cartKey: cart?.cartKey || null, label: 'Price from Swiggy Dineout Pay' };
+        } catch (e) { pricing.note = `Couldn't get Swiggy's price (${e.message.slice(0, 80)}); used the listed offer.`; }
       }
-
-      const receipt = b.receipt?.hash ? { hash: String(b.receipt.hash).slice(0, 80), name: String(b.receipt.name || '').slice(0, 80) } : null;
-      const resub = s.bill?.receipt?.hash === receipt?.hash; // resubmitting the same bill in this session is an edit, not a duplicate
-      const seen = resub ? seenHashes().filter((h) => h !== receipt.hash) : seenHashes();
-      const verification = verifyBill({
-        claimedTotalPaise: split.totalPaise,
-        itemsSubtotalPaise: split.subtotalPaise,
-        taxRate: TAX_RATE,
-        booking: s.booking,
-        receipt,
-        seenHashes: seen,
-        reservedAt: s.booking.reservationTime,
-        // A real bill has a printed time (OCR in production). The prototype takes it from the form and
-        // defaults to 90 minutes after the reservation so a demo run is not flagged for "billed before dinner".
-        billedAt: Number(b.billedAt) || (s.booking.reservationTime ? s.booking.reservationTime + 90 * 60000 : undefined),
-      });
-      if (verification.result !== 'rejected' && receipt) rememberHash(receipt.hash);
-
-      const hostId = s.people.find((p) => p.isHost).id;
-      s.bill = { items, mode, split, verification, receipt, vpa: String(b.vpa || '').slice(0, 60), submittedAt: Date.now() };
-      s.payments = Object.fromEntries(split.perPerson.map((p) => [p.id, { status: p.id === hostId ? 'confirmed' : 'owed', amountPaise: p.totalPaise }]));
+      let settlement;
+      try {
+        settlement = computeSettlement({ people, items, mode, taxRate: TAX_RATE, billTotalPaise, billToPayPaise: pricing.billToPayPaise, adjustments });
+      } catch (e) { throw new HttpError(400, e.message); }
+      s.bill = { items, mode, billTotalPaise, pricing, settlement, groupOffer: venue.groupOffer || null, submittedAt: Date.now() };
+      s.payments = Object.fromEntries(settlement.perPerson.map((p) => [p.id, { status: 'due', amountPaise: p.payPaise }]));
       s.rewards = null;
       s.stage = 'billed';
       putSession(s);
@@ -455,52 +521,30 @@ async function api(req, res, u) {
     }
 
     if (action === 'pay') {
+      // SIMULATED: each member pays their share to Swiggy (UPI), and Swiggy settles the restaurant once.
+      // No MCP tool completes a Dineout bill payment, so nothing real is charged.
       const me = needMe(s, req);
-      const pay = s.payments[me.id];
-      if (!pay) throw new HttpError(409, 'No bill yet');
-      if (pay.status === 'owed') pay.status = 'claimed';
+      if (!me.student) throw new HttpError(403, 'Verify as a student to pay through Swiggy');
+      const pay = s.payments?.[me.id];
+      if (!pay) throw new HttpError(409, 'The host hasn\'t started the payment yet');
+      if (pay.status !== 'paid') Object.assign(pay, { status: 'paid', at: Date.now(), ref: 'UPI-' + rid(3).toUpperCase() });
+      if (Object.values(s.payments).every((p) => p.status === 'paid') && !s.settlement) {
+        s.settlement = { at: Date.now(), ref: 'DP-' + rid(3).toUpperCase(), paidPaise: s.bill.settlement.billToPayPaise, simulated: true };
+        const venue = venuePool(s).find((v) => v.id === s.booking.venueId) || {};
+        const o = venue.groupOffer;
+        const st = s.bill.settlement;
+        // Reward = % of what each verified member actually paid through Swiggy.
+        const rewards = computeRewards({
+          offer: o ? { percent: o.percent, minGuests: o.minGuests, minSpendPaise: Math.round(o.minSpend * 100) } : null,
+          split: { subtotalPaise: st.payTotalPaise, perPerson: st.perPerson.map((p) => ({ ...p, foodPaise: p.payPaise })) },
+          guests: s.people.filter((p) => p.student).length,
+        });
+        s.rewards = { ...rewards, label: o?.label || null, released: rewards.eligible, simulated: true, at: Date.now() };
+        s.stage = 'settled';
+      }
       putSession(s);
       broadcast(s.id);
       return send(res, 200, view(s, req));
-    }
-
-    if (action === 'confirm-payment') {
-      needHost(s, req);
-      const pay = s.payments[b.personId];
-      if (!pay) throw new HttpError(404, 'Unknown person');
-      pay.status = b.confirmed === false ? 'owed' : 'confirmed';
-      putSession(s);
-      broadcast(s.id);
-      return send(res, 200, view(s, req));
-    }
-
-    if (action === 'release-rewards') {
-      needHost(s, req);
-      if (!s.bill) throw new HttpError(409, 'No bill yet');
-      if (s.rewards?.released) throw new HttpError(409, 'Already released');
-      if (s.bill.verification.result !== 'verified') throw new HttpError(409, `Bill is "${s.bill.verification.result}". Rewards are only released for a verified bill.`);
-      const unpaid = Object.values(s.payments).filter((p) => p.status !== 'confirmed').length;
-      if (unpaid) throw new HttpError(409, `${unpaid} payment(s) not confirmed yet`);
-      const venue = venuePool(s).find((v) => v.id === s.booking.venueId);
-      const o = venue.groupOffer;
-      const rewards = computeRewards({
-        offer: o ? { percent: o.percent, minGuests: o.minGuests, minSpendPaise: Math.round(o.minSpend * 100) } : null,
-        split: s.bill.split,
-        guests: s.people.length,
-      });
-      s.rewards = { ...rewards, released: rewards.eligible, simulated: true, at: Date.now() };
-      s.stage = 'settled';
-      putSession(s);
-      broadcast(s.id);
-      return send(res, 200, view(s, req));
-    }
-
-    if (action === 'upi') {
-      const me = needMe(s, req);
-      const pay = s.payments[me.id];
-      if (!s.bill?.vpa || !pay) throw new HttpError(409, 'The host has not added a UPI ID');
-      const host = s.people.find((p) => p.isHost);
-      return send(res, 200, { link: upiPayLink({ vpa: s.bill.vpa, payeeName: host.name, amountPaise: pay.amountPaise, note: s.title }) });
     }
 
     throw new HttpError(404, 'Unknown action');

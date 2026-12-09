@@ -1,8 +1,18 @@
 # Swiggy Group Dine
 
-A group-dining coordinator built on the Swiggy Dineout MCP, for Swiggy Food for Thought 2.0.
+A group-dining layer on Swiggy Dineout for college students, built for Swiggy Food for Thought 2.0.
 
-Host starts a session and shares a link/QR. Each friend enters a budget, diet (hard rules), cuisines/cravings (soft preferences) and optionally specific dishes. A deterministic solver ranks venues for the whole group, shows what each person could order and spend, and explains every compromise. If someone changes their budget, the **switch** banner says whether the chosen venue still works (and who changes dish) or a better one exists, without starting over. Then: table booking, bill split (shared dishes, weights, equal, adjustments, proportional tax), UPI pay links, bill verification, and group rewards.
+**The idea.** When 7 students eat out, one person books and pays, and the other 6 never touch Swiggy. Group Dine gets the whole table onto Swiggy:
+
+1. **Verify.** Every member verifies a college email to join. Each occasion turns the table into verified Swiggy student users.
+2. **Choose.** Everyone enters budget, diet (veg, egg, Jain, eats anything, non-veg only), cravings and dishes. A deterministic engine ranks restaurants that work for everyone and shows what each person could order. Live free tables and parking are shown for the top picks, so nobody phones around.
+3. **Book.** A Dineout reservation for the table.
+4. **Pay together.** After dinner the host enters the restaurant's bill once. Swiggy settles it in **one Dineout Pay payment**, and each verified member pays only their own share into it. Dishes set the proportions; the money is what Swiggy charges after the Dineout offer.
+5. **Reward.** When everyone has paid, a **student group reward** (a % of what each person actually paid through Swiggy) comes back as Dine Cash.
+
+**Why a padded bill can't farm rewards.** The reward is a few percent of money that actually reached the restaurant through Swiggy. Inflating the bill means really paying the restaurant more, which always costs more than the extra reward. No photo checks are needed.
+
+**What pulls users in** is the stacked discount (Dineout Pay offer plus the student group reward) and not paying for everyone. The split is the rail that gets every diner onto Swiggy, not the selling point. Re-checking when someone changes their budget is a small convenience.
 
 ## Run it (Windows, macOS or Linux; Node 20+)
 
@@ -16,21 +26,21 @@ Fonts are bundled in `web/fonts`, so the demo works with no internet.
 
 Open http://localhost:3000 on your laptop. For phones on the same Wi-Fi, open `http://<your-PC-IP>:3000` (run `ipconfig`; allow Node through the Windows firewall) and create the session from that address so the QR code carries it.
 
-Demo script: create a session, join with 2-3 other browser windows (or phones), set different budgets/diets, pick a place, lower one budget to see the switch banner, book, enter the bill (use "Prefill" items, "Use sample bill"), pay, confirm, release rewards. "Reuse an old bill" shows duplicate-bill rejection; an inflated total is rejected too.
+Demo script: start a group (verify with any `@nitc.ac.in` email; the demo shows the code), join from 3 or 4 phones or browser windows, set different budgets and diets, pick a place (note the live free tables), book, enter the bill total, then have everyone tap "Pay with UPI". The settlement and the student reward appear when the last person pays. Open "What this table brought Swiggy" as the host for the business view.
 
 ## What is real and what is simulated
 
 | Part | Status |
 |---|---|
-| Group session, preferences, solver, switch, bill split, UPI pay link | Real logic, fully tested |
+| Group session, preferences, ranking engine, share calculation | Real logic, fully tested |
+| Student verification | **Simulated.** College email + one-time code (shown on screen in the demo). Production would use Swiggy's own student verification; no MCP tool offers it |
+| Dineout Pay settlement | **Simulated payments.** Pricing uses the restaurant's real listed Dineout offer ("Flat 10% off"). With `ALLOW_LIVE_CART=1`, the app asks Swiggy to price the bill via `create_cart(cartType: "DINEOUT", billAmount)`, which creates a cart only. No MCP tool completes a bill payment, so members' UPI payments are simulated |
+| Free tables and parking | Real in live mode (`get_available_slots`, and `get_restaurant_details` amenities). Dineout doesn't publish wait times |
 | Restaurants and menus (demo mode) | **Demo data**: 6 made-up restaurants with full menus |
 | Restaurants and menus (live mode) | **Real.** The app finds Dineout restaurants near campus (`search_restaurants_dineout`), then looks each one up on Swiggy's Food server and uses its delivery menu (`search_restaurants` → `get_restaurant_menu`) for dish names, prices and veg flags. Caveats shown in the app: delivery prices can differ from dine-in, egg dishes count as non-veg, and Jain can't be checked. Restaurants with no delivery menu fall back to spend estimated from cost for two |
 | Time slots (live mode) | Real (`get_available_slots`) |
 | Table booking | Simulated by default. Live `book_table` needs `ALLOW_LIVE_BOOKING=1`, explicit confirm, free deals only, never retried |
-| Group offers (5% for 5+ guests etc.) | **Proposal.** Fixture data; not returned by any MCP tool |
-| Bill verification | **Simulated** checks (booking, amount range, image present, duplicate, timing). Production: in-app bill payment or Dineout bill data |
-| Rewards / Dine Cash | **Simulated ledger.** No Dineout tool creates wallet credit |
-| Payments | Pay links only. Status is self-reported + host-confirmed. No pooled money |
+| Student group reward / Dine Cash | **Proposal, simulated ledger.** No Dineout tool creates wallet credit. Real restaurants get a proposed 5% for 4+ verified students |
 
 ## Live Swiggy mode: real restaurants and menus
 

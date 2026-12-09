@@ -27,3 +27,7 @@
 - Dineout search near NIT Calicut works for "restaurants", "cafe", "family restaurant", "fine dining" and "Calicut", but "biryani" and "Kozhikode" return 0. In practice results look city-wide. Many listings have an empty `costForTwo` and `cuisine`, and none showed `availableDeals`, even though slots with free reservations exist.
 - `get_addresses` items carry { id, addressLine, phoneNumber, addressCategory, addressTag } and **no coordinates**. We pick the address whose text mentions the city.
 - The menu bridge matched 1 of 8 restaurants on the first try (cafes often aren't on delivery), and that match was a false positive, now fixed. Expect real menus for only some venues; the rest fall back to an estimate from cost for two.
+
+## Dineout Pay (bill payment), from docs/reference/dineout/create_cart
+- `create_cart` with `cartType: "DINEOUT"` and `billAmount` (rupees), plus restaurantId, latitude, longitude, is "for bill payment". The response can include `bill.billToPay`. The docs don't name a tool that completes the bill payment, so payments are simulated here.
+- The app calls it only when `ALLOW_LIVE_CART=1`, and never retries.

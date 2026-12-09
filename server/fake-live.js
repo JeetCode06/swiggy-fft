@@ -23,7 +23,7 @@ export class FakeLive {
   }
   async details(id) {
     const costs = { 565298: 900, 1493093: 800, 1468526: 1600, 1455268: 600 }; // what get_restaurant_details would fill in
-    return costs[id] ? { costForTwo: costs[id], estimatedPerHead: costs[id] / 2, cuisines: ['Kerala', 'Arabian'], rating: undefined } : null;
+    return costs[id] ? { costForTwo: costs[id], estimatedPerHead: costs[id] / 2, cuisines: ['Kerala', 'Arabian'], rating: undefined, amenities: ['Parking Available', 'Family Friendly'] } : { amenities: ['Wifi'] };
   }
   async addressInfo() { return { id: 'addr-test', label: 'Hostel', by: 'city' }; }
   async addressId() { return 'addr-test'; }

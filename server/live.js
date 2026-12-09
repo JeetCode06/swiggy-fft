@@ -158,7 +158,7 @@ export class Live {
     const r = d?.data?.restaurant || d?.restaurant || null;
     if (!r) return null;
     const cft = num(r.costForTwo);
-    return { costForTwo: cft, estimatedPerHead: cft ? Math.round(cft / 2) : undefined, cuisines: Array.isArray(r.cuisines) ? r.cuisines : [], rating: num(r.avgRating) };
+    return { costForTwo: cft, estimatedPerHead: cft ? Math.round(cft / 2) : undefined, cuisines: Array.isArray(r.cuisines) ? r.cuisines : [], rating: num(r.avgRating), amenities: Array.isArray(d?.data?.amenities) ? d.data.amenities : Array.isArray(d?.amenities) ? d.amenities : [] };
   }
 
   /** The signed-in user's saved address nearest to campus (Food menus need an address). Cached. */
