@@ -7,6 +7,8 @@
 //   - isVeg only says veg / not veg, so egg dishes count as non-veg and Jain can't be verified;
 //   - the docs don't say whether `price` is rupees or paise, so we infer it from the values.
 // Field names follow docs/reference/food/search_restaurants and get_restaurant_menu.
+import fs from 'node:fs';
+import path from 'node:path';
 import { norm } from '../src/shared/model.js';
 
 const GENERIC = new Set(['the', 'restaurant', 'restaurants', 'cafe', 'kitchen', 'hotel', 'and', 'co', 'family', 'veg', 'pure']);
@@ -144,4 +146,29 @@ export function nearestAddress(data, near, keywords = (process.env.CITY_KEYWORDS
   if (local) return { id: local.id, km: null, by: 'city' };
   const id = data?.resolution?.defaultAddressId || list[0]?.id || null;
   return id ? { id, km: null, by: 'default' } : null;
+}
+
+// ---- Shared menu cache (data/menus.json, git-ignored) -------------------------------------
+// Used by both the app and `npm run probe`, so a probe run warms the app. Menus and "not on
+// delivery" results are kept 24 h: they rarely change, and every miss costs Swiggy calls.
+const MENU_FILE = () => path.join(process.cwd(), 'data', 'menus.json');
+const MENU_TTL = 24 * 3600e3;
+let menuCache = null;
+const loadMenus = () => { if (!menuCache) { try { menuCache = JSON.parse(fs.readFileSync(MENU_FILE(), 'utf8')); } catch { menuCache = {}; } } return menuCache; };
+const saveMenus = () => { try { fs.mkdirSync(path.dirname(MENU_FILE()), { recursive: true }); fs.writeFileSync(MENU_FILE(), JSON.stringify(menuCache)); } catch { /* best effort */ } };
+
+/** The cached menu entry for a Dineout venue, if any (any address). */
+export function cachedMenuStatus(venueId) {
+  return loadMenus()[`v2:${venueId}`]?.status || null;
+}
+
+/** realMenuFor with the shared 24 h cache. Rate limits (code 429) are thrown, not cached. */
+export async function cachedMenuFor(live, venue, addressId, maxPages = 2) {
+  const cache = loadMenus();
+  const ck = `v2:${venue.id}`;
+  const hit = cache[ck];
+  if (hit && hit.addressId === addressId && Date.now() - hit.at < MENU_TTL) return { ...hit, fromCache: true };
+  const r = { ...(await realMenuFor(live, venue, addressId, maxPages)), at: Date.now(), addressId };
+  if (r.status !== 'no-address') { cache[ck] = r; saveMenus(); }
+  return r;
 }

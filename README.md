@@ -53,19 +53,24 @@ Why demo mode exists: real data needs a signed-in Swiggy account (phone + OTP). 
 
 ```
 $env:SWIGGY_MODE="live"                 (cmd: set SWIGGY_MODE=live)
-npm run probe -- beckbagan              # sign in, check the tool contract, and report restaurants, menu photos and dish lists for that area
-npm start                               # click "Connect Swiggy", choose the area, start a group
+npm run probe                           # sign in, check the tool contract, report restaurants, menu photos and dish lists near NIT Calicut
+npm start                               # click "Connect Swiggy", start a group: it reuses what the probe loaded
 ```
-Areas: `campus` (NIT Calicut, the default) and `beckbagan` (Beckbagan, Kolkata). The host picks one on the start screen in live mode; `$env:LIVE_LOCATION="beckbagan"` changes the default. Add more in `LOCATIONS` in `server/live.js` (a search point, a city point, and words that identify your saved Swiggy address there).
+Restaurants are searched around NIT Calicut and in Kozhikode. Another area can be added in `LOCATIONS` in `server/live.js` (a search point, a city point, and words that identify a saved Swiggy address there); with more than one, the host gets a choice on the start screen.
 Auth is OAuth 2.1 + PKCE with dynamic client registration; tokens are stored in `.swiggy-auth.json` (git-ignored). `normaliseSearch` in `server/live.js` is defensive because the docs describe the search response loosely: run the probe and tighten it against `docs/live-samples/`.
 
 What live mode shows:
 - **Restaurants, ratings, Dineout offers and booking times** come straight from Swiggy Dineout, searched from the chosen area.
 - **Menu photos** come from `get_restaurant_details` (the same photos the Dineout app shows).
-- **Dish lists** are borrowed from the same restaurant's Swiggy delivery listing, as Swiggy shows it for **your saved address in that area** (matched by words like "Beckbagan", "Ballygunge" or "Kolkata" in the address). The host sees which address label is used; guests never do. If none of your saved addresses is in the area, there are no dish lists, but photos and estimated spend still work. Restaurants with no delivery menu show spend estimated from cost for two. Listings with neither are skipped.
+- **Dish lists** are borrowed from the same restaurant's Swiggy delivery listing, as Swiggy shows it for **your saved address in that area** (matched by words like "Kozhikode", "Calicut" or "NITC" in the address). The host sees which address label is used; guests never do. If none of your saved addresses is in the area, there are no dish lists, but photos and estimated spend still work. Restaurants with no delivery menu show spend estimated from cost for two. Listings with neither are skipped.
 - **Booking** is a demo unless you also set `ALLOW_LIVE_BOOKING=1`.
 
-Swiggy caps calls **per user account** (HTTP 429; the size and duration aren't published, and signing in again doesn't reset it). The app spaces calls out (`SWIGGY_MIN_GAP_MS`, default 350), caches restaurant searches for 6 hours and details and menu photos for 24 hours on disk (`data/live-cache.json`, so restarts and test groups don't spend quota again), menus for 12 hours and times for 10 minutes. `npm run diagnose` shows whether a 429 is on your connection or your account. If Swiggy rate-limits part-way through, the app keeps the restaurants it already has and says the list is shorter than usual. If you still see 429, wait a minute.
+**Staying under Swiggy's limit.** Swiggy caps calls **per user account** (HTTP 429). The size and duration aren't published, a block lasted hours in testing, and signing in again with the same account doesn't reset it. So:
+- **Saved data.** Searches are kept 6 hours, restaurant details and menu photos 24 hours (`data/live-cache.json`), dish lists 24 hours (`data/menus.json`), booking times 10 minutes. Both files are git-ignored and shared by the app and the probe, and survive restarts. Once restaurants are loaded, a new group costs almost no calls; the server log prints how many each load used.
+- **Own ceiling.** At most 150 Swiggy calls an hour (`SWIGGY_HOURLY_BUDGET`). Past that, browsing uses saved restaurants only; booking times and bookings still work.
+- **Cool-down.** A real 429 gets one retry, then the app stops calling Swiggy for 20 minutes (`SWIGGY_COOLDOWN_MIN`), even across restarts, instead of retrying into the limit. Signing in with a different account clears it.
+- **Pacing.** Calls go one at a time, at least 350 ms apart (`SWIGGY_MIN_GAP_MS`; the probe uses 900).
+- `npm run diagnose` shows whether a 429 is on your connection or your account.
 
 To exercise live mode without signing in (replays responses recorded from the real servers):
 ```

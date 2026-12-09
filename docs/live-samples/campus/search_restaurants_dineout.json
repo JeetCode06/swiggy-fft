@@ -1,0 +1,530 @@
+{
+  "restaurants": [
+    {
+      "id": "549081",
+      "name": "Bombay Restaurant - Silk Street",
+      "cuisine": [],
+      "locality": "Silk Street",
+      "area": "Silk Street",
+      "rating": {
+        "value": "4.0",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/30/38b1f581-ef4f-4468-a240-236a9a88e421_Manch47453AMBIENCE21f7c7deebc0a149c894e61a07b189e322.JPG",
+      "distance": "22.2 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "565298",
+      "name": "Farsa Restaurant",
+      "cuisine": [],
+      "locality": "Poovangal",
+      "area": "Poovangal",
+      "rating": {
+        "value": "4.5",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/12/2/3d714648-5101-4f36-82a1-a6d44630fb12_file000000005ae0821185cdeeddca5ac2fa61de162108704c91b13b681bd51a8ad4.PNG",
+      "distance": "20.1 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "1493093",
+      "name": "Garam - Grilled Food Restaurant",
+      "cuisine": [],
+      "locality": "Azhinjilam",
+      "area": "Azhinjilam",
+      "rating": {
+        "value": "4.4",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/12/8/a7b90889-cbf8-41a5-8a4f-b3cff4d0142d_Manch51187AMBIENCE2bc88c38a3b14454eb6f44e6ed3da8dfa.JPG",
+      "distance": "18.7 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "462374",
+      "name": "Ivy 9 Restaurant",
+      "cuisine": [],
+      "locality": "Malaparamba",
+      "area": "Malaparamba",
+      "rating": {
+        "value": "3.7",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/26/f3c3569c-5929-4c51-bb76-be2d6fa560e5_Manch49805AMBIENCE21494f96076a149d3af1ac253a0bd3773.JPG",
+      "distance": "16.7 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "345487",
+      "name": "Sea Shell Savoury Restaurant",
+      "cuisine": [],
+      "locality": "Mavoor Rd, Parayancheri",
+      "area": "Mavoor Rd, Parayancheri",
+      "rating": {
+        "value": "3.7",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/9/30/ce7a9545-0691-46dc-9c6d-2217affbec95_Manch44279AMBIENCE27a0d930c12414ccaaa6d0e0e7bb245cd.JPG",
+      "distance": "18.7 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "Flat 5% off + 10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "1483433",
+      "name": "TRIPENTA RESTAURANT",
+      "cuisine": [],
+      "locality": "Sarovaram Bio Park",
+      "area": "Sarovaram Bio Park",
+      "rating": {
+        "value": "0",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/13/d62c7bac-b302-42b9-ba58-34b03b3c0bf4_Manch48625AMBIENCE11be80491dbb84361880a367e6203f2b9.JPG",
+      "distance": "20.2 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "1455268",
+      "name": "My Place Restaurant",
+      "cuisine": [],
+      "locality": "Arayidathupalam",
+      "area": "Arayidathupalam",
+      "rating": {
+        "value": "4.8",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/9/21/0da62399-f367-43ef-b0e1-3716d70cf2fb_images0Manch43547AMBIENCE2cf7ef2adff8b4ff8a3319f1471757453.JPG",
+      "distance": "19.8 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "Flat 10% off + 10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "1477432",
+      "name": "Daily Fresh Restaurant",
+      "cuisine": [],
+      "locality": "Ayikarappadi",
+      "area": "Ayikarappadi",
+      "rating": {
+        "value": "3.8",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/29/14667b07-f5ab-42ba-80f9-54c6563cdfee_Manch47307AMBIENCE2e1526b9eba0e40c5b1435601e33f1310.JPG",
+      "distance": "22.5 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "1477427",
+      "name": "khazana restaurant",
+      "cuisine": [],
+      "locality": "Ayikkarapadi",
+      "area": "Ayikkarapadi",
+      "rating": {
+        "value": "4.0",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/29/8b198ef4-9d34-46a8-bd02-d7370529216a_Manch47448AMBIENCE2cf1fb32b66564a569954a5d9f2cfa648.JPG",
+      "distance": "22.5 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "1468526",
+      "name": "Keraleeyam Restaurant at The Raviz Calicut",
+      "cuisine": [],
+      "locality": "Arayidathupalam",
+      "area": "Arayidathupalam",
+      "rating": {
+        "value": "4.5",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/14/4dbb82b5-4c0e-4420-a1c3-b1c9ea99cbf9_Manch46180AMBIENCE2f30e9480c9e2416b8ce3e1febb601911.JPG",
+      "distance": "20.4 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "Flat 20% off + 10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "1492899",
+      "name": "kinz restaurant",
+      "cuisine": [],
+      "locality": "Pulikkal",
+      "area": "Pulikkal",
+      "rating": {
+        "value": "4.2",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/12/2/686155f6-a2b1-435f-a009-69c2e9f48280_Manch49774AMBIENCE3a08ffb4cade84edebfd44c62e0d8c164.JPG",
+      "distance": "22.7 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "1020048",
+      "name": "Calicut Parivar Restaurant And Catering",
+      "cuisine": [],
+      "locality": "Mavoor",
+      "area": "Mavoor",
+      "rating": {
+        "value": "3.9",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/22/c0725bd3-e6ce-4fb0-82ce-ab9ddffcff0c_Manch46669AMBIENCE1109824db9d1d49e1a0b475e765d42e24.JPG",
+      "distance": "20.6 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "230155",
+      "name": "Sagar Restaurant (New Sagar)",
+      "cuisine": [],
+      "locality": "Mavoor Rd",
+      "area": "Mavoor Rd",
+      "rating": {
+        "value": "3.8",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/11/645927be-1e85-43bb-a032-cda564d5e329_Manch47612AMBIENCE251d71ee0714949b1879e89e6a9e25e25.JPG",
+      "distance": "19.7 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "1286349",
+      "name": "Beat Box Restaurant",
+      "cuisine": [],
+      "locality": "Mavoor",
+      "area": "Mavoor",
+      "rating": {
+        "value": "4.3",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/21/da627298-11f7-4669-873d-e16c2b461a11_Manch46670AMBIENCE1e2b1e6d87ce844aba65fea77a260ec20.JPG",
+      "distance": "20.7 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "1179603",
+      "name": "Chaaya Restaurant",
+      "cuisine": [],
+      "locality": "Mavoor",
+      "area": "Mavoor",
+      "rating": {
+        "value": "4.0",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/16/01f456ad-bbdd-495c-a0b6-af67407533d2_Manch46336AMBIENCE24a5d0267bed74400b9ca39d88ee69c4d.JPG",
+      "distance": "20.7 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "1476454",
+      "name": "Newlook restaurant",
+      "cuisine": [],
+      "locality": "Ramanattukara",
+      "area": "Ramanattukara",
+      "rating": {
+        "value": "2.9",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/28/73983a37-7526-4228-afa4-205509905d89_Manch47181AMBIENCE343b8665305c643c69b56783ba6aca43d.JPG",
+      "distance": "21.9 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "1399008",
+      "name": "TASTY TOP MULTI CUISINE RESTAURANT",
+      "cuisine": [],
+      "locality": "Mavoor",
+      "area": "Mavoor",
+      "rating": {
+        "value": "3.4",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/0619694b-bc59-4af4-a970-875b3cb3e41a_Manch49609AMBIENCE102505105a5c1439eb124a950b101196f.JPG",
+      "distance": "20 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "1461193",
+      "name": "Manuelsons Malabar Palace Restaurant",
+      "cuisine": [],
+      "locality": "Palayam",
+      "area": "Palayam",
+      "rating": {
+        "value": "4.1",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/9/30/c36ea889-6519-423d-a6de-dc234280a8f0_Manch45030AMBIENCE2728f0a85d46b40e69d06c6f4129f5cdb.JPG",
+      "distance": "20.9 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "1329654",
+      "name": "Alankar Restaurant",
+      "cuisine": [],
+      "locality": "Nadakkavu",
+      "area": "Nadakkavu",
+      "rating": {
+        "value": "4.4",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/10/4054de73-299f-499b-95cc-1d9f60336c41_Manch45921AMBIENCE11c915233b38e4013b5483e032b30f6b0.JPG",
+      "distance": "20.2 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    },
+    {
+      "id": "1460990",
+      "name": "woodies restaurant",
+      "cuisine": [],
+      "locality": "Palayam",
+      "area": "Palayam",
+      "rating": {
+        "value": "0",
+        "count": 0
+      },
+      "costForTwo": "",
+      "imageUrl": "https://media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/7d21e2ee-35d5-4a43-b689-03d597374ce1_Manch44816AMBIENCE2bf881335f5bd4e1482aeffacb169ce79.JPG",
+      "distance": "21.4 km",
+      "highlights": [],
+      "offers": [
+        {
+          "offerTitle": "10% cashback",
+          "offerDescription": ""
+        }
+      ],
+      "bankOffers": [],
+      "vendorHighlights": [],
+      "availableDeals": [],
+      "partnerType": "PR",
+      "source": "autosuggest"
+    }
+  ],
+  "message": "Found 24 restaurant(s) matching \"restaurants\", showing 20. 4 more available, call again with offset=20.",
+  "latitude": 11.3215,
+  "longitude": 75.934,
+  "total": 24,
+  "offset": 0,
+  "nextOffset": 20
+}

@@ -28,7 +28,7 @@ export class FakeLive {
     const menuImages = img ? [{ url: img, label: 'Menu page 1' }, { url: img, label: 'Menu page 2' }] : [];
     return costs[id] ? { costForTwo: costs[id], estimatedPerHead: costs[id] / 2, cuisines: ['Kerala', 'Arabian'], rating: undefined, amenities: ['Parking Available', 'Family Friendly'], menuImages } : { amenities: ['Wifi'], menuImages };
   }
-  async addressInfo(loc = locationFor()) { return { id: 'addr-test', label: loc.id === 'beckbagan' ? 'Home' : 'Hostel', by: 'city' }; }
+  async addressInfo(loc = locationFor()) { return { id: 'addr-test', label: 'Hostel', by: 'city' }; }
   async addressId() { return 'addr-test'; }
   async callOn(server, name, args) {
     if (name === 'search_restaurants') {

@@ -1,0 +1,464 @@
+[
+  {
+    "dineout": "Espresso Coffee House",
+    "area": "NIT-Calicut",
+    "costForTwo": 400,
+    "menuPhotos": 7,
+    "status": "real",
+    "food": "Espresso Coffee House",
+    "dishes": 38,
+    "priceUnit": "rupees",
+    "sample": [
+      {
+        "name": "Farm Fresh",
+        "price": 475,
+        "diet": "veg",
+        "category": "main",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Cheesy Loaded Fries",
+        "price": 210,
+        "diet": "nonveg",
+        "category": "starter",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Margherita",
+        "price": 425,
+        "diet": "veg",
+        "category": "main",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Herb Rice And Grilled Paneer",
+        "price": 425,
+        "diet": "veg",
+        "category": "rice",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Iced matcha latte",
+        "price": 315,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Iced mocha",
+        "price": 210,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Matcha latte",
+        "price": 305,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Cheesy fries",
+        "price": 210,
+        "diet": "veg",
+        "category": "starter",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Iced spanish latte",
+        "price": 225,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Mocha",
+        "price": 210,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Creamy alfredo",
+        "price": 370,
+        "diet": "veg",
+        "category": "rice",
+        "section": "Pasta And Rice Bowl Pasta And Rice Bowl"
+      },
+      {
+        "name": "Chicken alfredo",
+        "price": 410,
+        "diet": "nonveg",
+        "category": "rice",
+        "section": "Pasta And Rice Bowl Pasta And Rice Bowl"
+      }
+    ]
+  },
+  {
+    "dineout": "Dr.Cafe",
+    "area": "Medical College",
+    "costForTwo": 800,
+    "menuPhotos": 5,
+    "status": "no-match",
+    "dishes": 0,
+    "sample": [],
+    "candidates": [
+      "Smokeys Restaurant",
+      "Foodies Restaurant and Kissa Cafe",
+      "Chai Tea Stall"
+    ]
+  },
+  {
+    "dineout": "Cafe Rikka",
+    "area": "Kunnamangalam",
+    "costForTwo": 600,
+    "menuPhotos": 1,
+    "status": "real",
+    "food": "Cafe Rikka",
+    "dishes": 48,
+    "priceUnit": "rupees",
+    "sample": [
+      {
+        "name": "Shawaya",
+        "price": 210,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Mango",
+        "price": 112,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Shawarma Shots (Chicken)",
+        "price": 196,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Oreo",
+        "price": 168,
+        "diet": "veg",
+        "category": "main",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Chicken Nuggets (5 pcs)",
+        "price": 168,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "French Fries",
+        "price": 126,
+        "diet": "veg",
+        "category": "starter",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Dairy Milk",
+        "price": 168,
+        "diet": "veg",
+        "category": "main",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Grape Juice",
+        "price": 98,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Mango Juice",
+        "price": 98,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Watermelon Juice",
+        "price": 70,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Turkish Kuboos Roll",
+        "price": 154,
+        "diet": "nonveg",
+        "category": "starter",
+        "section": "Shawarma Shawarma"
+      },
+      {
+        "name": "Turkish Rumali Roll",
+        "price": 196,
+        "diet": "nonveg",
+        "category": "starter",
+        "section": "Shawarma Shawarma"
+      }
+    ]
+  },
+  {
+    "dineout": "Gelato Cafe",
+    "area": "Kunnamangalam",
+    "costForTwo": 200,
+    "menuPhotos": 5,
+    "status": "real",
+    "food": "Gelato Cafe",
+    "dishes": 56,
+    "priceUnit": "rupees",
+    "sample": [
+      {
+        "name": "Pistachio Kunafa",
+        "price": 299,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Hazelnut Kunafa",
+        "price": 256,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Choco truffle cakes",
+        "price": 700,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Club Sandwich Chicken",
+        "price": 234,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Chocolate waffle [triple]",
+        "price": 259,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Butterscotch cakes",
+        "price": 635,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Lotus Kunafa",
+        "price": 256,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Mango cakes",
+        "price": 635,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Pineapple cakes",
+        "price": 635,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Hazelnut delight",
+        "price": 239,
+        "diet": "veg",
+        "category": "main",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Nutty bubble cakes",
+        "price": 830,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Cakes Cakes"
+      },
+      {
+        "name": "Strawberry cakes",
+        "price": 635,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Cakes Cakes"
+      }
+    ]
+  },
+  {
+    "dineout": "Slash Resto Cafe",
+    "area": "Pottamal",
+    "costForTwo": 500,
+    "menuPhotos": 12,
+    "status": "no-match",
+    "dishes": 0,
+    "sample": [],
+    "candidates": [
+      "Momoflix Resto Cafe (Ad)",
+      "Sapz Resto Cafe"
+    ]
+  },
+  {
+    "dineout": "E=Mc^2",
+    "area": "Palayam",
+    "costForTwo": 700,
+    "menuPhotos": 3,
+    "status": "no-match",
+    "dishes": 0,
+    "sample": [],
+    "candidates": [
+      "Domino's Pizza",
+      "Burger Lounge",
+      "Cafe Pizza Corner"
+    ]
+  },
+  {
+    "dineout": "T Clock Resto Cafe",
+    "area": "Pottammal",
+    "costForTwo": 400,
+    "menuPhotos": 4,
+    "status": "no-match",
+    "dishes": 0,
+    "sample": [],
+    "candidates": [
+      "Momoflix Resto Cafe (Ad)",
+      "Sapz Resto Cafe"
+    ]
+  },
+  {
+    "dineout": "Choc O Lick Calicut",
+    "area": "Mavoor",
+    "costForTwo": 600,
+    "menuPhotos": 2,
+    "status": "real",
+    "food": "Choc O Lick Calicut",
+    "dishes": 30,
+    "priceUnit": "rupees",
+    "sample": [
+      {
+        "name": "Choc O Fruit Roll-strawberry",
+        "price": 399,
+        "diet": "veg",
+        "category": "starter",
+        "section": "Crepes Crepes"
+      },
+      {
+        "name": "Choc O Snickers",
+        "price": 389,
+        "diet": "veg",
+        "category": "main",
+        "section": "Crepes Crepes"
+      },
+      {
+        "name": "Choco O Brownie",
+        "price": 389,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Crepes Crepes"
+      },
+      {
+        "name": "Choc O Crepe",
+        "price": 349,
+        "diet": "veg",
+        "category": "main",
+        "section": "Crepes Crepes"
+      },
+      {
+        "name": "Choc O Lotus",
+        "price": 389,
+        "diet": "veg",
+        "category": "main",
+        "section": "Crepes Crepes"
+      },
+      {
+        "name": "Choc O Oreo",
+        "price": 379,
+        "diet": "veg",
+        "category": "main",
+        "section": "Crepes Crepes"
+      },
+      {
+        "name": "Choc O Pasta",
+        "price": 399,
+        "diet": "veg",
+        "category": "main",
+        "section": "Crepes Crepes"
+      },
+      {
+        "name": "Choc O Pouch",
+        "price": 419,
+        "diet": "veg",
+        "category": "main",
+        "section": "Crepes Crepes"
+      },
+      {
+        "name": "Choc O Raffaello",
+        "price": 419,
+        "diet": "veg",
+        "category": "main",
+        "section": "Crepes Crepes"
+      },
+      {
+        "name": "Choc O Rocher",
+        "price": 419,
+        "diet": "veg",
+        "category": "main",
+        "section": "Crepes Crepes"
+      },
+      {
+        "name": "Choc O Brownie Skillet",
+        "price": 409,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Choc O Lick Special Choc O Lick Special"
+      },
+      {
+        "name": "Choc O Cookie Skillet",
+        "price": 379,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Choc O Lick Special Choc O Lick Special"
+      }
+    ]
+  },
+  {
+    "dineout": "Zauji SS Cafe",
+    "area": "Jawahar Nagar",
+    "costForTwo": 500,
+    "menuPhotos": 2,
+    "status": "no-match",
+    "dishes": 0,
+    "sample": [],
+    "candidates": []
+  },
+  {
+    "dineout": "Hug a Mug",
+    "area": "Poovangal",
+    "costForTwo": 750,
+    "menuPhotos": 12,
+    "status": "no-match",
+    "dishes": 0,
+    "sample": [],
+    "candidates": [
+      "Catchy Hatchy (Ad)",
+      "Spicy Biriyani Hut",
+      "Burger Lounge - Medical College (Ad)"
+    ]
+  }
+]

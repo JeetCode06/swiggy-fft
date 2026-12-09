@@ -28,8 +28,13 @@
 - `get_addresses` items carry { id, addressLine, phoneNumber, addressCategory, addressTag } and **no coordinates**. We pick the address whose text mentions the city.
 - The menu bridge matched 1 of 8 restaurants on the first try (cafes often aren't on delivery), and that match was a false positive, now fixed. Expect real menus for only some venues; the rest fall back to an estimate from cost for two.
 - `get_restaurant_details` returns `structuredContent.data.data.restaurant` with `costForTwo`, `cuisines`, `avgRating`, `timings`, `deals`, `amenities`, plus **`menuImages[{ imageUrl, label }]` and `menuImageGroups`**. These menu photos are what the app shows when a restaurant has no dish list online. Only https URLs are used, at most 12 per restaurant.
-- Menu dish lists depend on a saved delivery address in the same city. With no saved address in the chosen area (e.g. no Kolkata address when searching Beckbagan), the app shows photos and estimated spend only. `npm run probe -- beckbagan` reports how many restaurants in an area have a cost for two, photos and a dish list.
+- Menu dish lists depend on a saved delivery address in the same city. With no saved address in the chosen area (e.g. an account with no Kozhikode address), the app shows photos and estimated spend only. `npm run probe -- beckbagan` reports how many restaurants in an area have a cost for two, photos and a dish list.
 
 ## Dineout Pay (bill payment), from docs/reference/dineout/create_cart
 - `create_cart` with `cartType: "DINEOUT"` and `billAmount` (rupees), plus restaurantId, latitude, longitude, is "for bill payment". The response can include `bill.billToPay`. The docs don't name a tool that completes the bill payment, so payments are simulated here.
 - The app calls it only when `ALLOW_LIVE_CART=1`, and never retries.
+
+## Rate limits (seen in practice, December 2026)
+- A busy day of testing (roughly 50 to 70 calls per group load before caching) got the account HTTP 429 on everything, including the `initialize` handshake. Unauthenticated requests still got 401, so the cap is per account, not per IP. Signing in again with the same account did not clear it; a different account worked straight away.
+- The 429 came from CloudFront with an empty body and no `Retry-After`. The docs say per-user caps exist but don't publish them.
+- With saved data, a second probe run or a new group costs only a handful of calls.

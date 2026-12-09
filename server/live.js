@@ -18,12 +18,6 @@ export const LOCATIONS = {
     city: { latitude: 11.2588, longitude: 75.7804, name: 'Kozhikode' },
     keywords: ['kozhikode', 'calicut', 'nitc', 'nit campus', '673'],
   },
-  beckbagan: {
-    id: 'beckbagan', label: 'Beckbagan, Kolkata', short: 'around Beckbagan',
-    near: { latitude: 22.5419, longitude: 88.3610 },
-    city: { latitude: 22.5448, longitude: 88.3426, name: 'Kolkata' },
-    keywords: ['beckbagan', 'ballygunge', 'park circus', 'gariahat', 'kolkata', 'calcutta', '700017', '700019'],
-  },
 };
 export const DEFAULT_LOCATION = LOCATIONS[process.env.LIVE_LOCATION] ? process.env.LIVE_LOCATION : 'campus';
 export const locationFor = (id) => LOCATIONS[id] || LOCATIONS[DEFAULT_LOCATION];
@@ -34,6 +28,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Swiggy publishes no numeric rate limit but does return 429 under bursts (seen in testing), and asks
 // clients not to burst. So calls to each server are spaced out, one at a time.
 const minGap = () => Number(process.env.SWIGGY_MIN_GAP_MS || 350); // read each time so scripts can slow it down
+// Swiggy caps calls per account without saying how many, and a 429 seems to last a while.
+// So this app keeps its own, lower ceiling, and after a real 429 it stops calling Swiggy for a
+// cool-down instead of retrying into the limit (which only extends it).
+const HOURLY_BUDGET = Number(process.env.SWIGGY_HOURLY_BUDGET || 150);
+const COOLDOWN_MS = Number(process.env.SWIGGY_COOLDOWN_MIN || 20) * 60e3;
+const RATE_RETRY_MS = () => Number(process.env.SWIGGY_RATE_RETRY_MS || 5000);
 const isRateLimit = (e) => e?.code === 429 || /\b429\b|rate.?limit|too many/i.test(e?.message || '');
 const isTransient = (e) => isRateLimit(e) || [500, 502, 503, 504].includes(e?.code) || /timeout|ECONN|fetch failed|socket hang up/i.test(e?.message || '');
 
@@ -54,13 +54,45 @@ export class Live {
     // so test groups and restarts don't spend the account's quota again.
     this.cacheFile = path.join(process.cwd(), 'data', 'live-cache.json');
     try { this.cache = JSON.parse(fs.readFileSync(this.cacheFile, 'utf8')); } catch { this.cache = {}; }
+    this.callTimes = (this.cache['meta:calls']?.v || []).filter((t) => t > Date.now() - 3600e3); // survives restarts
+    this.stats = { calls: 0, saved: 0 };
+  }
+
+  /** How much of Swiggy we've used: calls in the last hour, the local ceiling, and any cool-down. */
+  usage() {
+    const until = this.cache['meta:cooldown']?.v || 0;
+    return { lastHour: this.callTimes.filter((t) => t > Date.now() - 3600e3).length, budget: HOURLY_BUDGET, coolingDownUntil: until > Date.now() ? until : null, ...this.stats };
+  }
+
+  _check({ essential = false } = {}) {
+    const until = this.cache['meta:cooldown']?.v || 0;
+    if (until > Date.now()) {
+      const err = new Error(`Swiggy rate-limited this account, so the app is pausing Swiggy calls for ${Math.ceil((until - Date.now()) / 60e3)} more minutes to let the limit clear. Restaurants already loaded still work.`);
+      err.code = 429; err.local = true; throw err;
+    }
+    this.callTimes = this.callTimes.filter((t) => t > Date.now() - 3600e3);
+    if (!essential && this.callTimes.length >= HOURLY_BUDGET) {
+      const err = new Error(`This app has made ${this.callTimes.length} Swiggy calls in the last hour, its own safety limit, so it is using saved restaurants only for now.`);
+      err.code = 429; err.local = true; throw err;
+    }
+  }
+
+  _coolDown() {
+    this.cache['meta:cooldown'] = { at: Date.now(), v: Date.now() + COOLDOWN_MS };
+    this._save();
   }
 
   async _cached(key, ttlMs, fn) {
     const hit = this.cache[key];
-    if (hit && Date.now() - hit.at < ttlMs) return hit.v;
+    if (hit && Date.now() - hit.at < ttlMs) { this.stats.saved += 1; return hit.v; }
     const v = await fn();
     this.cache[key] = { at: Date.now(), v };
+    this._save();
+    return v;
+  }
+
+  _save() {
+    this.cache['meta:calls'] = { at: Date.now(), v: this.callTimes };
     clearTimeout(this._saveT);
     this._saveT = setTimeout(() => {
       try {
@@ -70,7 +102,6 @@ export class Live {
         fs.writeFileSync(this.cacheFile, JSON.stringify(this.cache));
       } catch { /* cache is best-effort */ }
     }, 500);
-    return v;
   }
 
   /** Run fn after the previous call to this server finished and minGap() has passed. */
@@ -91,7 +122,8 @@ export class Live {
 
   async _open(server) {
     // The handshake itself can be rate-limited (429) right after earlier runs, so it waits and retries too.
-    const delays = [3000, 8000]; // only a couple of tries: the cap is per account, and hammering it only extends it
+    if (this.provider.loggedIn()) this._check({ essential: true }); // signing in (maybe as someone else) is always allowed
+    const delays = [5000]; // one retry only: the cap is per account, and hammering it only extends it
     for (let attempt = 0; ; attempt++) {
       const transport = new StreamableHTTPClientTransport(new URL(BASE + SERVERS[server]), { authProvider: this.provider });
       const client = new Client({ name: 'swiggy-group-dine', version: '0.2.0' }, { capabilities: {} });
@@ -106,7 +138,8 @@ export class Live {
         }
         if (!isTransient(e) || attempt >= delays.length) {
           if (isRateLimit(e)) {
-            const err = new Error('Swiggy is rate-limiting this account right now (HTTP 429). Swiggy caps calls per account and does not say for how long, so wait at least 30 minutes (or sign in with a different Swiggy account), then try again.');
+            this._coolDown();
+            const err = new Error(`Swiggy is rate-limiting this account (HTTP 429). The app will not call Swiggy for ${COOLDOWN_MS / 60e3} minutes so the limit can clear. Restaurants already loaded still work, or sign in with a different Swiggy account.`);
             err.code = 429;
             throw err;
           }
@@ -131,6 +164,8 @@ export class Live {
     await this.pendingTransport.finishAuth(code);
     this.pendingTransport = null;
     this.clients.clear();
+    delete this.cache['meta:cooldown']; // a fresh sign-in may be a different account with its own limit
+    this.callTimes = []; this._save();
     return this.connect('dineout');
   }
 
@@ -141,7 +176,8 @@ export class Live {
   }
 
   /** Call a tool on one server. Reads retry on transient errors (500ms..4s + jitter); mutating calls never retry. */
-  async callOn(server, name, toolArgs, { mutating = false } = {}) {
+  async callOn(server, name, toolArgs, { mutating = false, essential = mutating } = {}) {
+    this._check({ essential });
     const r = await this.connect(server);
     if (!r.connected) {
       const e = new Error('Not signed in to Swiggy. Click "Connect Swiggy" first.');
@@ -150,9 +186,10 @@ export class Live {
       throw e;
     }
     const client = this.clients.get(server);
-    const delays = mutating ? [] : [500, 1000, 2000, 4000]; // per the docs; rate limits wait longer below
+    const delays = mutating ? [] : [500, 1000, 2000, 4000]; // per the docs, for 5xx and timeouts
     for (let attempt = 0; ; attempt++) {
       try {
+        this.callTimes.push(Date.now()); this.stats.calls += 1;
         const res = await this._paced(server, () => client.callTool({ name, arguments: toolArgs }));
         const payload = res.structuredContent ?? tryJson(res.content?.[0]?.text);
         if (res.isError || payload?.success === false) {
@@ -164,12 +201,18 @@ export class Live {
         return payload?.data ?? payload;
       } catch (e) {
         if (e?.code === 401 || /\b401\b|unauthori[sz]ed/i.test(e.message)) this.clients.delete(server);
-        if (mutating || !isTransient(e) || attempt >= delays.length) {
-          if (isRateLimit(e)) { const err = new Error('Swiggy is rate-limiting requests right now. Wait a minute and try again.'); err.code = 429; throw err; }
+        // A rate limit gets at most one retry (after Retry-After or 5 s), then a cool-down.
+        const limited = isRateLimit(e);
+        if (mutating || !isTransient(e) || attempt >= (limited ? 1 : delays.length)) {
+          if (limited) {
+            this._coolDown();
+            const err = new Error(`Swiggy is rate-limiting this account. The app will not call Swiggy for ${COOLDOWN_MS / 60e3} minutes so the limit can clear. Restaurants already loaded still work.`);
+            err.code = 429; throw err;
+          }
           throw e;
         }
         const retryAfter = Number(e?.headers?.get?.('retry-after')) * 1000 || 0;
-        await sleep(Math.max(retryAfter, (isRateLimit(e) ? delays[attempt] * 2 : delays[attempt]) + Math.random() * 300));
+        await sleep(Math.max(retryAfter, (limited ? RATE_RETRY_MS() : delays[attempt]) + Math.random() * 300));
       }
     }
   }
@@ -242,13 +285,25 @@ export class Live {
   }
 
   /** Full tool result, for the probe: structuredContent plus the text content. */
-  async callRaw(server, name, toolArgs) {
+  async callRaw(server, name, toolArgs, { essential = true } = {}) {
+    this._check({ essential }); // booking times are essential: they skip the hourly ceiling, not the cool-down
     const r = await this.connect(server);
     if (!r.connected) { const e = new Error('Not signed in to Swiggy. Click "Connect Swiggy" first.'); e.code = 'NEEDS_AUTH'; throw e; }
     const delays = [1000, 2000, 4000];
     for (let attempt = 0; ; attempt++) {
-      try { return await this._paced(server, () => this.clients.get(server).callTool({ name, arguments: toolArgs })); }
-      catch (e) { if (!isTransient(e) || attempt >= delays.length) throw e; await sleep(delays[attempt] * (isRateLimit(e) ? 2 : 1) + Math.random() * 300); }
+      try {
+        this.callTimes.push(Date.now()); this.stats.calls += 1;
+        return await this._paced(server, () => this.clients.get(server).callTool({ name, arguments: toolArgs }));
+      } catch (e) {
+        const limited = isRateLimit(e);
+        if (limited && attempt >= 1) {
+          this._coolDown();
+          const err = new Error(`Swiggy is rate-limiting this account. The app will not call Swiggy for ${COOLDOWN_MS / 60e3} minutes so the limit can clear.`);
+          err.code = 429; throw err;
+        }
+        if (!isTransient(e) || attempt >= delays.length) throw e;
+        await sleep((limited ? RATE_RETRY_MS() : delays[attempt]) + Math.random() * 300);
+      }
     }
   }
 

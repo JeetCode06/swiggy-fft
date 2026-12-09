@@ -17,7 +17,7 @@ const ROOT = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..'
 const PORT = Number(process.env.PORT || 3000);
 const MODE = process.env.SWIGGY_MODE === 'live' ? 'live' : 'fixture';
 
-let live = null, LOCATION = null, realMenuFor = null, LOCATIONS = {}, locationFor = () => null, DEFAULT_LOCATION = 'campus';
+let live = null, LOCATION = null, cachedMenuFor = null, cachedMenuStatus = () => null, LOCATIONS = {}, locationFor = () => null, DEFAULT_LOCATION = 'campus';
 if (MODE === 'live') {
   const mod = await import('./live.js');
   live = process.env.SWIGGY_FAKE_SAMPLES ? new (await import('./fake-live.js')).FakeLive(process.env.SWIGGY_FAKE_SAMPLES) : new mod.Live(PORT);
@@ -25,14 +25,10 @@ if (MODE === 'live') {
   ({ LOCATIONS, locationFor, DEFAULT_LOCATION } = mod);
   // A restart can leave a group mid-load; let it load again on the next visit.
   for (const s of (await import('./store.js')).allSessions()) if (s.loading || ['searching', 'menus'].includes(s.liveStatus?.state)) { s.loading = false; s.seeded = false; }
-  ({ realMenuFor } = await import('./menus.js'));
+  ({ cachedMenuFor, cachedMenuStatus } = await import('./menus.js'));
 }
 
-// Real menus are cached for 12 hours so a demo doesn't refetch them (data/menus.json, git-ignored).
-const MENU_FILE = path.join(process.cwd(), 'data', 'menus.json');
-let menuCache = {};
-try { menuCache = JSON.parse(fs.readFileSync(MENU_FILE, 'utf8')); } catch { /* none yet */ }
-const saveMenus = () => { try { fs.mkdirSync(path.dirname(MENU_FILE), { recursive: true }); fs.writeFileSync(MENU_FILE, JSON.stringify(menuCache)); } catch { /* best effort */ } };
+// Menus are cached 24 h in data/menus.json (shared with `npm run probe`; see server/menus.js).
 
 const STUDENT_REWARD = { label: '5% student group reward (proposed)', percent: 5, minGuests: 4, minSpend: 1000, proposal: true };
 const SEED_QUERIES = (process.env.SWIGGY_SEED_QUERIES || 'restaurants,cafe,family restaurant,fine dining').split(',').map((q) => q.trim()).filter(Boolean);
@@ -63,7 +59,9 @@ async function loadLive(s, query) {
       for (const v of found.venues) if (!seen.has(v.id)) seen.set(v.id, v);
       if (seen.size >= LIVE_SCAN) break;
     }
-    const known = (v) => (menuCache[`v2:${v.id}`]?.status === 'real' ? 2 : 0) + (v.costForTwo ? 1 : 0);
+    // Already-known restaurants first: they cost no Swiggy calls and have real menus.
+    const known = (v) => (cachedMenuStatus(v.id) === 'real' ? 2 : 0) + (v.costForTwo ? 1 : 0);
+    const before = live.usage ? live.usage() : null;
     const candidates = [...seen.values()].sort((a, b) => known(b) - known(a)).slice(0, LIVE_SCAN);
     if (!candidates.length) throw new Error(`Dineout found no restaurants for "${queries.join(', ')}" near campus or in the city.`);
     s.liveWhere = where?.location || null; // slots and bookings must use the same location
@@ -83,14 +81,9 @@ async function loadLive(s, query) {
         const d = await live.details(v.id, s.liveWhere || undefined);
         if (d) Object.assign(v, { costForTwo: v.costForTwo || d.costForTwo, estimatedPerHead: v.estimatedPerHead || d.estimatedPerHead, cuisines: v.cuisines.length ? v.cuisines : d.cuisines, rating: v.rating || d.rating, amenities: d.amenities, parking: (d.amenities || []).length ? d.amenities.some((a) => /parking/i.test(a)) : null, menuImages: d.menuImages || [], timings: d.timings });
       } catch (e) { if (e.code === 429) throw e; /* otherwise details are a bonus */ }
-      // Real menus are kept 12 h; "no match" only 2 h (it may have been a bad address or a busy API).
-      const ck = `v2:${v.id}`;
-      const hit = menuCache[ck];
-      let r = hit && hit.addressId === addressId && Date.now() - hit.at < (hit.status === 'real' ? 12 : 2) * 3600e3 ? hit : null;
-      if (!r) {
-        try { r = { ...(await realMenuFor(live, v, addressId)), at: Date.now(), addressId }; if (r.status !== 'no-address') { menuCache[ck] = r; saveMenus(); } }
-        catch (e) { r = { status: 'error', menu: [], error: e.message }; }
-      }
+      let r;
+      try { r = await cachedMenuFor(live, v, addressId); }
+      catch (e) { if (e.code === 429) throw e; r = { status: 'error', menu: [], error: e.message }; }
       v.menu = r.menu || [];
       v.menuStatus = r.status;
       v.priceUnit = r.priceUnit;
@@ -105,12 +98,16 @@ async function loadLive(s, query) {
       putSession(s); broadcast(s.id);
       } catch (e) {
         // Rate limited part-way: keep what we have rather than throwing it all away.
-        if (e.code === 429) { rateLimited = true; break; }
+        if (e.code === 429) { rateLimited = e.message; break; }
         skipped += 1;
       }
     }
     s.liveVenues = usable;
-    s.liveStatus = { state: usable.length ? 'ready' : 'error', message: usable.length ? (rateLimited ? 'Swiggy slowed us down, so this list is shorter than usual.' : null) : rateLimited ? 'Swiggy is rate-limiting requests right now. Wait a minute, then search again.' : 'None of the restaurants found list a menu or price yet.', total: usable.length, real: usable.filter((v) => v.menuStatus === 'real').length, skipped, query: queries.join(', '), where: where?.where, noAddress: !addressId };
+    if (before && live.usage) {
+      const u = live.usage();
+      console.log(`Loaded ${usable.length} restaurants: ${u.calls - before.calls} Swiggy calls, ${u.saved - before.saved} answered from saved data (${u.lastHour}/${u.budget} calls this hour).`);
+    }
+    s.liveStatus = { state: usable.length ? 'ready' : 'error', message: usable.length ? (rateLimited ? `This list is shorter than usual. ${rateLimited}` : null) : rateLimited ? rateLimited : 'None of the restaurants found list a menu or price yet.', total: usable.length, real: usable.filter((v) => v.menuStatus === 'real').length, skipped, query: queries.join(', '), where: where?.where, noAddress: !addressId };
   } catch (e) {
     s.liveStatus = { state: 'error', message: e.code === 'NEEDS_AUTH' ? 'Connect Swiggy first.' : e.message, query };
   }

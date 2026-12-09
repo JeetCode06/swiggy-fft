@@ -1,13 +1,15 @@
 // Live check against the real Swiggy MCP servers. Read-only: never books or orders anything.
-//   npm run probe                      (NIT Calicut)
-//   npm run probe -- beckbagan         (or LIVE_LOCATION=beckbagan npm run probe)
+//   npm run probe
 // Saves samples to docs/live-samples/<place>/ so the code can be checked against real responses.
+// Shares the app's saved data (data/live-cache.json, data/menus.json): a probe run warms the app,
+// and running it twice in a day costs almost no Swiggy calls.
 // Never saves or prints your address text.
 import http from 'node:http';
 import fs from 'node:fs';
 import { Live, LOCATIONS, locationFor } from '../server/live.js';
 import { CONTRACT, checkTool } from '../src/mcp/contract.js';
-import { realMenuFor } from '../server/menus.js';
+import { cachedMenuFor } from '../server/menus.js';
+import { parseSlotsText } from '../server/slots.js';
 
 const PORT = Number(process.env.PORT || 3000);
 process.env.SWIGGY_MIN_GAP_MS ||= '900'; // the probe makes many calls in a row; go slower than the app
@@ -85,11 +87,11 @@ for (const { r, where } of uniq([...withDeals, ...withCost, ...all]).slice(0, 10
     const d = await live.details(r.id, where).catch(() => null);
     if (d?.menuImages?.length) photos += 1;
     if (d?.costForTwo) priced += 1;
-    const m = addressId ? await realMenuFor(live, { id: r.id, name: r.name, area: r.locality, cuisines: r.cuisine || [] }, addressId, 1) : { status: 'no-address', menu: [] };
+    const m = addressId ? await cachedMenuFor(live, { id: r.id, name: r.name, area: r.locality, cuisines: r.cuisine || [] }, addressId, 2) : { status: 'no-address', menu: [] };
     if (m.menu.length) menus += 1;
     bridge.push({ dineout: r.name, area: r.locality, costForTwo: d?.costForTwo || null, menuPhotos: d?.menuImages?.length || 0, status: m.status, food: m.foodName, dishes: m.menu.length, priceUnit: m.priceUnit, sample: m.menu.slice(0, 12).map((i) => ({ name: i.name, price: i.price, diet: i.diet, category: i.category, section: i.section })), candidates: m.candidates });
     console.log(`  ${r.name} (${r.locality || '?'}): ${d?.costForTwo ? `₹${d.costForTwo} for two, ` : ''}${d?.menuImages?.length || 0} menu photos; dish list ${m.status}${m.foodName ? ` -> "${m.foodName}"` : ''}${m.menu.length ? `, ${m.menu.length} dishes, e.g. ${m.menu.slice(0, 3).map((i) => `${i.name} ₹${i.price}`).join(', ')}` : ''}`);
-  } catch (e) { if (e.code === 429) { console.log(`  Swiggy is rate-limiting; stopping the menu check early. Saved what we have.`); break; } console.log(`  ${r.name}: error ${e.message}`); }
+  } catch (e) { if (e.code === 429) { console.log(`  Stopping the menu check early: ${e.message}`); break; } console.log(`  ${r.name}: error ${e.message}`); }
 }
 console.log(`\nOf ${bridge.length} checked: ${priced} have a cost for two, ${photos} have menu photos, ${menus} have a real dish list.`);
 save('menu-bridge', bridge);
@@ -101,9 +103,12 @@ for (const { r, where } of uniq([...withDeals, ...all]).slice(0, 3)) {
     const res = await live.callRaw('dineout', 'get_available_slots', { restaurantId: r.id, date: tomorrow, latitude: where.latitude, longitude: where.longitude });
     const text = res.content?.find((c) => c.type === 'text')?.text || '';
     save(`slots-${r.id}`, { structuredContent: res.structuredContent ?? null, isError: res.isError || false, textStart: text.slice(0, 4000), contentTypes: (res.content || []).map((c) => c.type) });
-    const parsed = await live.slots(r.id, tomorrow, where);
+    const parsed = parseSlotsText(text).filter((x) => x.dateStr === tomorrow); // parse what we already have: no second call
     console.log(`  ${r.name}: ${parsed.length} bookable times tomorrow${parsed.length ? ` (${parsed[0].displayTime} to ${parsed[parsed.length - 1].displayTime}, ${parsed[0].deals[0]?.isFree ? 'free' : 'paid'} reservation)` : ''}`);
   } catch (e) { console.log(`  ${r.name}: error ${e.message}`); }
 }
-console.log('\nDone. Samples are in docs/live-samples/.');
+const u = live.usage();
+console.log(`\nSwiggy calls this run: ${u.calls} (${u.saved} answered from saved data). Last hour: ${u.lastHour} of this app's ${u.budget} limit.`);
+console.log(`Done. Samples are in ${OUT}/. The app will reuse what this run loaded for the next 6 to 24 hours.`);
+process.exit(0);
 process.exit(0);

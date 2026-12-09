@@ -311,7 +311,7 @@
   },
   {
     "name": "get_restaurant_menu",
-    "description": "📍 LOCATION INPUT: Authenticated callers must pass an addressId returned by get_addresses. Guests should omit addressId and pass latitude and longitude.\n\nGet the complete menu of a restaurant, paginated by category. Use this to BROWSE a restaurant menu and see what is available. Returns restaurant info plus a categories[] array - simple categories carry items[], nested categories carry subcategories[] (each with items[]). Use page/pageSize to navigate category pages when the user asks for more options. Menu items include customization flags only. To see full variant and add-on choices before ordering, call search_menu with the item name and restaurantIdOfAddedItem to get full customization details.",
+    "description": "📍 LOCATION INPUT: Authenticated callers must pass an addressId returned by get_addresses.\n\nGet the complete menu of a restaurant, paginated by category. Use this to BROWSE a restaurant menu and see what is available. Returns restaurant info plus a categories[] array - simple categories carry items[], nested categories carry subcategories[] (each with items[]). Use page/pageSize to navigate category pages when the user asks for more options. Menu items include customization flags only. To see full variant and add-on choices before ordering, call search_menu with the item name and restaurantIdOfAddedItem to get full customization details.",
     "inputSchema": {
       "type": "object",
       "properties": {

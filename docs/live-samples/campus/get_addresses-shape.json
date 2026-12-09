@@ -1,0 +1,16 @@
+{
+  "count": 4,
+  "addressKeys": [
+    "id",
+    "addressLine",
+    "phoneNumber",
+    "addressCategory",
+    "addressTag"
+  ],
+  "topKeys": [
+    "addresses",
+    "total",
+    "pagination",
+    "resolution"
+  ]
+}
