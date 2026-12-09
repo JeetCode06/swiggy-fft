@@ -13,17 +13,8 @@ export const DIETS = {
   meat: 'Non-veg only',
 };
 
-export const CUISINES = [
-  'North Indian',
-  'South Indian',
-  'Kerala',
-  'Chinese',
-  'Italian',
-  'Mughlai',
-  'Cafe',
-];
-
-export const CRAVINGS = ['spicy', 'cheesy', 'light', 'filling', 'sweet', 'crispy', 'creamy'];
+// Cuisines and moods live in catalog.js (big, Swiggy-style lists); re-exported here for older imports.
+export { CUISINES, CRAVINGS } from './catalog.js';
 
 export const toPaise = (rupees) => Math.round(Number(rupees) * 100);
 export const toRupees = (paise) => paise / 100;

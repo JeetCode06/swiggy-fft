@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { norm } from '../src/shared/model.js';
+import { moodsFor } from '../src/shared/catalog.js';
 
 const GENERIC = new Set(['the', 'restaurant', 'restaurants', 'cafe', 'kitchen', 'hotel', 'and', 'co', 'family', 'veg', 'pure']);
 // "Bombay Restaurant - Silk Street" -> "bombay": drop the branch after a dash/pipe/"at", then generic words.
@@ -48,16 +49,6 @@ const CATEGORY_RULES = [
 ];
 const categoryFor = (name, cat) => (CATEGORY_RULES.find(([re]) => re.test(cat)) || CATEGORY_RULES.find(([re]) => re.test(name)) || [null, 'main'])[1];
 
-const TAG_RULES = {
-  spicy: /chilli|chili|schezwan|szechuan|pepper|65|kolhapuri|chettinad|peri|spicy|hot/i,
-  cheesy: /cheese|cheesy|pizza|alfredo/i,
-  creamy: /butter|cream|malai|korma|alfredo|makhani|stew/i,
-  crispy: /fry|fried|crispy|pakora|65|roll|fritter/i,
-  sweet: /sweet|halwa|jamun|payasam|kheer|brownie|cake|shake|kunafa/i,
-  filling: /biryani|thali|meals|combo|mandi|platter/i,
-  light: /soup|salad|idli|steamed|stew|appam/i,
-};
-
 /** Flatten get_restaurant_menu pages into the item shape the solver uses. */
 export function normaliseMenu(pages, venueCuisines = []) {
   const raw = [];
@@ -94,7 +85,7 @@ export function normaliseMenu(pages, venueCuisines = []) {
       category,
       isMeal: category === 'main' || category === 'rice',
       cuisine: venueCuisines[0] || '',
-      tags: Object.entries(TAG_RULES).filter(([, re]) => re.test(it.name)).map(([t]) => t),
+      tags: moodsFor(it.name, it._cat),
       jain: false, // not in the data, so never claimed
       section: String(it._cat || '').trim().slice(0, 60),
       source: 'swiggy-food-menu',

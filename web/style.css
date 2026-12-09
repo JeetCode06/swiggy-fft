@@ -365,3 +365,25 @@ dialog.viewer::backdrop{background:rgba(10,12,18,.75)}
 .share .st{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px}
 .share-total{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:2px solid var(--line-2);padding-top:12px;margin-top:4px;font-weight:700}
 .share-total span:first-child{flex:1}
+
+.rsearch{display:flex;gap:8px;margin-bottom:4px}
+.rsearch input{flex:1;min-width:0}
+
+.psearch{height:40px!important;margin-bottom:8px}
+
+/* the bill: scan, then tap what you had */
+.scanbtn{position:relative;justify-content:center;height:54px!important;font-size:17px;cursor:pointer}
+.scanbtn.busy{opacity:.7;pointer-events:none}
+.mytotal{display:flex;justify-content:space-between;align-items:baseline;margin:14px 0 4px;padding:12px 14px;background:var(--orange-wash);border-radius:14px}
+.mytotal span{font-weight:600;color:var(--orange-ink)}.mytotal b{font:800 24px/1 var(--display);color:var(--orange-ink)}
+.blines{margin-top:6px}
+.bline{padding:12px 0;border-top:1px solid var(--line)}
+.bline:first-child{border-top:0}
+.bline.open .bl-top b:first-child{color:var(--warn)}
+.bl-top{display:flex;gap:10px;align-items:baseline}
+.bl-top .grow{min-width:0;overflow-wrap:anywhere}
+.bl-top .num{white-space:nowrap}
+.bl-who{margin-top:4px;color:var(--ink-2)}
+.bl-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.lineform{margin-top:12px;padding:12px;border:1.5px dashed var(--line-2);border-radius:14px}
+.lineform input[type=checkbox]{width:18px;height:18px;accent-color:var(--orange)}

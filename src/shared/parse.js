@@ -6,6 +6,7 @@
 // recognisable preference is treated as a dish to look for.
 
 import { CUISINES, CRAVINGS, norm } from './model.js';
+import { DISHY_CUISINES, cuisineKey } from './catalog.js';
 
 const CUISINE_ALIASES = {
   'north indian': ['north indian', 'punjabi', 'thali', 'rajma', 'chole', 'paneer', 'naan', 'dal makhani'],
@@ -83,6 +84,7 @@ export function parsePrefsText(text, knownDishNames = []) {
   const dishAliases = [];
   const refused = [];
   for (const c of CUISINES) {
+    if (DISHY_CUISINES.has(cuisineKey(c))) continue; // "biryani" in free text means the dish
     const aliases = CUISINE_ALIASES[norm(c)] || [norm(c)];
     for (const a of aliases) {
       if (!has(t, a)) continue;
@@ -93,7 +95,7 @@ export function parsePrefsText(text, knownDishNames = []) {
   }
   if (refused.length) notes.push(`I can't rule out specific dishes yet, so I ignored "no ${refused.join('", "no ')}".`);
   for (const c of CRAVINGS) {
-    const aliases = CRAVING_ALIASES[c] || [c];
+    const aliases = CRAVING_ALIASES[c] || [norm(c)];
     const hit = aliases.find((a) => has(t, a));
     if (!hit) continue;
     if (negated(t, hit) || (c === 'spicy' && has(t, 'mild'))) out.avoid.push(c);

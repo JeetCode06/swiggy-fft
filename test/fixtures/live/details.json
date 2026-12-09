@@ -1,0 +1,509 @@
+{
+ "Espresso Coffee House": {
+  "id": "1457672",
+  "costForTwo": "₹400 for two",
+  "cuisines": [
+   "Continental",
+   "Italian"
+  ],
+  "avgRating": 3.9,
+  "timings": "Open till 11:59PM",
+  "amenities": [
+   "Reservation available",
+   "Parking available",
+   "SwiggyPay accepted"
+  ],
+  "menuImages": [
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/18/1952fc3c-cb02-4f2c-a001-e25472664a19_Manch48890MENU37cd59e88aab248b190219f3582bb36be.JPG",
+    "label": "Page 1"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/18/30cf9450-3c7d-4c25-b784-d3f14c5b2cf6_Manch48890MENU6a6df99a27ffb424d872fcdbe39ddb57e.JPG",
+    "label": "Page 2"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/18/caff4c54-1759-4bfc-8c4e-0f74031dd17c_Manch48890MENU72ac6e46651724c78b39ef6e6aef4d6c7.JPG",
+    "label": "Page 4"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/18/e6ffe61f-dede-4e72-8084-09ae6fec8c34_Manch48890MENU42eb9676d09be4d289944cb749143a35e.JPG",
+    "label": "Page 7"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/18/2c10bb71-7267-455c-9a33-c9e96a9a625f_Manch48890MENU5bf03ca5339264b75af8d5b58fbb89ddd.JPG",
+    "label": "Page 3"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/18/c255df0f-0303-44cc-bbb4-c376b1370200_Manch48890MENU128ecb33afc7c425c91ec24c4f33c75ac.JPG",
+    "label": "Page 5"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/18/28e52a5f-f7af-4491-8852-c22692e12d6b_Manch48890MENU80542649993c944b7b5765aeda6ed8952.JPG",
+    "label": "Page 6"
+   }
+  ],
+  "menuImageGroups": [
+   {
+    "title": "Beverage • 4 pages",
+    "count": 4
+   },
+   {
+    "title": "Food • 3 pages",
+    "count": 3
+   }
+  ]
+ },
+ "Dr.Cafe": {
+  "id": "97534",
+  "costForTwo": "₹800 for two",
+  "cuisines": [
+   "Continental",
+   "Multi Cuisine"
+  ],
+  "avgRating": 4,
+  "timings": "Open till 11:59PM",
+  "amenities": [
+   "Reservation available",
+   "Parking available",
+   "Smoking area",
+   "SwiggyPay accepted"
+  ],
+  "menuImages": [
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/6/8919ca69-c473-4ab5-88e5-1c075500e25b_Manch45612MENU318bfb62557394adebef8ba6f039ca4fd.JPG",
+    "label": "Page 1"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/6/27287a9d-918a-425b-9235-e15eea8804d5_Manch45612MENU6c15de9d9de7a42ceaff1aafdbb18e6f7.JPG",
+    "label": "Page 2"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/6/1aa0fc97-b092-403d-8a69-8c0cbc55979a_Manch45612MENU4a05126c0e8014c838842a838f5b5619b.JPG",
+    "label": "Page 3"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/6/095ff3dd-fdc6-46a3-8d93-6ba612659da7_Manch45612MENU784c4d10239a64f06a8a9a80fa085f835.JPG",
+    "label": "Page 4"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/6/10209b74-97ae-4fb1-9900-3b26200aa843_Manch45612MENU100108a05af8394c80b6763ae211bd21db.JPG",
+    "label": "Page 5"
+   }
+  ],
+  "menuImageGroups": [
+   {
+    "title": "Beverage • 4 pages",
+    "count": 4
+   },
+   {
+    "title": "Food • 1 page",
+    "count": 1
+   }
+  ]
+ },
+ "Cafe Rikka": {
+  "id": "101705",
+  "costForTwo": "₹600 for two",
+  "cuisines": [
+   "Continental",
+   "Mediterranean"
+  ],
+  "avgRating": 4.1,
+  "timings": "Open till 11:59PM",
+  "amenities": [
+   "Reservation available",
+   "Parking available",
+   "SwiggyPay accepted"
+  ],
+  "menuImages": [
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/26/af3d852d-27dd-4bf0-a300-7144e2a1c312_Manch49635MENU1c981d407f0224d9cacbebc0f8a5d0299.JPG",
+    "label": "Page 1"
+   }
+  ],
+  "menuImageGroups": [
+   {
+    "title": "Food • 1 page",
+    "count": 1
+   }
+  ]
+ },
+ "Gelato Cafe": {
+  "id": "1117581",
+  "costForTwo": "₹200 for two",
+  "cuisines": [
+   "Continental",
+   "Bakery"
+  ],
+  "avgRating": 0,
+  "timings": "Open till 11PM",
+  "amenities": [
+   "Parking available",
+   "SwiggyPay accepted"
+  ],
+  "menuImages": [
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/12/9/472ce153-c4a7-4e40-9e27-e6ad648ec6ef_Manch51186MENU1e934102729a74136a8bfbd1c909dca20.JPG",
+    "label": "Page 1"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/12/9/f9536d50-c847-4d9c-a813-6863d6747984_Manch51186MENU23cafefedd51e49c0920047b856bd6cec.JPG",
+    "label": "Page 2"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/12/9/f99f671c-5670-47d0-bde5-0c134653ef1e_Manch51186MENU54e31cefd3a33406aa2f7c84c85eb0b6a.JPG",
+    "label": "Page 3"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/12/9/5fb48669-02ce-4ee7-9a59-d8afd7c09ce9_Manch51186MENU393ad2e6a22c242998bc1428b862c1a39.JPG",
+    "label": "Page 4"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/12/9/df34af98-fc23-46f1-a81a-289898d3f2be_Manch51186MENU42bce0edb72c1465a94d3227c6fa904a6.JPG",
+    "label": "Page 5"
+   }
+  ],
+  "menuImageGroups": [
+   {
+    "title": "Dessert • 5 pages",
+    "count": 5
+   }
+  ]
+ },
+ "Slash Resto Cafe": {
+  "id": "877323",
+  "costForTwo": "₹500 for two",
+  "cuisines": [
+   "Continental",
+   "American"
+  ],
+  "avgRating": 4.2,
+  "timings": "Open till 11:59PM",
+  "amenities": [
+   "Reservation available",
+   "Parking available",
+   "SwiggyPay accepted"
+  ],
+  "menuImages": [
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/9ca4f1e4-d29c-4a67-8e4f-50405fd822b6_Manch49772MENU9900b8c3c1aef411fa9fe13835cb804e2.JPG",
+    "label": "Page 1"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/f6538cc9-7136-4d11-b3a9-43955d90d2c1_Manch49772MENU17dfeeba4618774409a3ac255f2701770d.JPG",
+    "label": "Page 2"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/097c89b2-4589-4aa4-b038-0a5949f18f64_Manch49772MENU6669bdab2e3a845e0a72c2d6666a2bd37.JPG",
+    "label": "Page 3"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/11f7c8bb-c8e1-4a44-9e53-414be0d21103_Manch49772MENU10fe6bbceedefb4aa190e9f52b6b1769ca.JPG",
+    "label": "Page 4"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/538e62a9-f791-4644-aa89-ea814db8ec84_Manch49772MENU129fb17a3b4fbd4a69a82dffa316084f01.JPG",
+    "label": "Page 5"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/5ff5e6d1-645c-411d-abf9-266debb23bad_Manch49772MENU160963e34f1e23422692d8e62838614996.JPG",
+    "label": "Page 6"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/12aeb7ae-c153-4709-840c-488a02fd1bab_Manch49772MENU19871612898f824728803249db1d59d415.JPG",
+    "label": "Page 7"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/4a341b82-e678-4bc2-8a6f-69a0904044e0_Manch49772MENU18244fb780bcbc4050876c5958b4ce80d9.JPG",
+    "label": "Page 8"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/7a46a8fe-1f32-46ca-bd94-af3693e6047b_Manch49772MENU555c7b7fe229f4048a3c1a1795a5aaade.JPG",
+    "label": "Page 9"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/166c994b-48ab-42c2-a200-a85c32416272_Manch49772MENU13f84109bff6f2499d968c35435f595ae5.JPG",
+    "label": "Page 10"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/d7c289d1-72d3-4c9e-9dc8-4885653e56cf_Manch49772MENU2167e9192434174522975f8d1dd08225a2.JPG",
+    "label": "Page 11"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/9e0ac089-0dcb-4526-abef-3441ae241244_Manch49772MENU14a1ca01f7e8594b9f827c367eb2b3d84b.JPG",
+    "label": "Page 12"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/72498b27-a6d7-4ded-8cbb-8784f5a7ebf7_Manch49772MENU7bfabafbcea14407d840db3ea55ff473e.JPG",
+    "label": "Page 13"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/57391ab4-0d94-4672-aa36-a16aa21b60f1_Manch49772MENU86c7eda5cde5d4f6eb14f8fe7bbe9b06a.JPG",
+    "label": "Page 14"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/be880a91-c81b-474e-8025-7b3cf41f29ca_Manch49772MENU4f36a48762211426580865f62a9842781.JPG",
+    "label": "Page 15"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/83566bbe-9047-4cbd-aa73-769d220032cb_Manch49772MENU11f7a64dc45f6649fe975f065aa2024952.JPG",
+    "label": "Page 16"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/46dbde96-ddb6-4871-999e-11f3c2ca7b20_Manch49772MENU20b72fbd5a94874fe1bd13495b23c5b287.JPG",
+    "label": "Page 17"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/30/ceabb1ed-3fb5-4476-85a2-4d6b96e3bafe_Manch49772MENU15ba9f88bf367f4c3682ce74d1d5b6c5c5.JPG",
+    "label": "Page 18"
+   }
+  ],
+  "menuImageGroups": [
+   {
+    "title": "Food • 18 pages",
+    "count": 18
+   }
+  ]
+ },
+ "E=Mc^2": {
+  "id": "371262",
+  "costForTwo": "₹700 for two",
+  "cuisines": [
+   "Continental",
+   "Burger"
+  ],
+  "avgRating": 4.5,
+  "timings": "Open till 11:59PM",
+  "amenities": [
+   "Reservation available",
+   "Parking available",
+   "SwiggyPay accepted"
+  ],
+  "menuImages": [
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/9/30/b4b762c3-126f-4083-a0e5-f484d09f4d77_images0Manch44361MENU271e01a1010aa4de6b7bb87189ea7306e.JPG",
+    "label": "Page 1"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/9/30/4a5a2a1f-b028-4f30-9687-daa70738e4d2_images1Manch44361MENU1d671e5cb3cd14fe28247a35014edc8f0.JPG",
+    "label": "Page 2"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/9/30/52569e9f-c130-49dd-9102-f485d5bc1314_images0Manch44361MENU366bebb95919a456bb0e62a546cd63ca6.JPG",
+    "label": "Page 3"
+   }
+  ],
+  "menuImageGroups": [
+   {
+    "title": "Beverage • 1 page",
+    "count": 1
+   },
+   {
+    "title": "Food • 2 pages",
+    "count": 2
+   }
+  ]
+ },
+ "T Clock Resto Cafe": {
+  "id": "1467161",
+  "costForTwo": "₹400 for two",
+  "cuisines": [
+   "Middle Eastern",
+   "Continental"
+  ],
+  "avgRating": 4,
+  "timings": "Open till 11PM",
+  "amenities": [
+   "Reservation available",
+   "Parking available",
+   "SwiggyPay accepted"
+  ],
+  "menuImages": [
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/12/a4cdb7cf-9788-4019-aebf-797e2537bfb9_Manch46017MENU4fc69c2c332424f779bb3cb27f506b424.JPG",
+    "label": "Page 1"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/12/747b7691-6583-4ce1-82f2-64b5ca006769_Manch46017MENU1bb8a0d25244443748aa197debf3c00bc.JPG",
+    "label": "Page 3"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/12/af79af36-6c1b-401f-8b9f-b3c19f01c10a_Manch46017MENU2d65887e109b54590abc5de7723a6e238.JPG",
+    "label": "Page 4"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/12/c6457f7b-43b3-4576-b8ed-8d11b4ff730b_Manch46017MENU3798f5f755be0431c836d8f63e1bab7c9.JPG",
+    "label": "Page 2"
+   }
+  ],
+  "menuImageGroups": [
+   {
+    "title": "Food • 3 pages",
+    "count": 3
+   },
+   {
+    "title": "Beverage • 1 page",
+    "count": 1
+   }
+  ]
+ },
+ "Choc O Lick Calicut": {
+  "id": "1036231",
+  "costForTwo": "₹600 for two",
+  "cuisines": [
+   "Continental",
+   "Desserts"
+  ],
+  "avgRating": 4.3,
+  "timings": "Open till 11:30PM",
+  "amenities": [
+   "Reservation available",
+   "Parking available",
+   "Free wifi",
+   "SwiggyPay accepted"
+  ],
+  "menuImages": [
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/29/ca92c36e-a9c5-425e-a3eb-bc956e771d29_Manch47467MENU1d35e96fbb73b43c8897ea8c6489101b0.JPG",
+    "label": "Page 1"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/29/ad0c1fdb-022f-4e93-9e71-6b9972d31532_Manch47467MENU21c9469f2b1d54840a7231bec9bb404b8.JPG",
+    "label": "Page 2"
+   }
+  ],
+  "menuImageGroups": [
+   {
+    "title": "Dessert • 2 pages",
+    "count": 2
+   }
+  ]
+ },
+ "Zauji SS Cafe": {
+  "id": "1489488",
+  "costForTwo": "₹500 for two",
+  "cuisines": [
+   "Middle Eastern",
+   "Continental"
+  ],
+  "avgRating": 4.8,
+  "timings": "Open till 11:59PM",
+  "amenities": [
+   "Reservation available",
+   "Parking available",
+   "SwiggyPay accepted"
+  ],
+  "menuImages": [
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/26/69edf660-dfde-4be8-8921-d02a59635579_images1Manch49801MENU1cf7c7a5faa6e40ed8a29216e9d65e64c.JPG",
+    "label": "Page 1"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/11/26/6dc0c8ae-95a1-4bd8-8bf0-878b0f436427_images0Manch49801MENU2ede3ebcf68eb41d7ad3fefb0a30f9a0e.JPG",
+    "label": "Page 2"
+   }
+  ],
+  "menuImageGroups": [
+   {
+    "title": "Beverage • 1 page",
+    "count": 1
+   },
+   {
+    "title": "Food • 1 page",
+    "count": 1
+   }
+  ]
+ },
+ "Hug a Mug": {
+  "id": "1461615",
+  "costForTwo": "₹750 for two",
+  "cuisines": [
+   "Continental",
+   "Indian Cuisine"
+  ],
+  "avgRating": 4.2,
+  "timings": "Open till 11:59PM",
+  "amenities": [
+   "Reservation available",
+   "Parking available",
+   "SwiggyPay accepted"
+  ],
+  "menuImages": [
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/b03a7686-918d-4990-b60e-eba3189fcae9_Manch45107MENU9603e7e8b14f0431b807ac5cf593ada34.JPG",
+    "label": "Page 1"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/036fe3a7-b82b-4592-9a51-95b37ee32290_Manch45107MENU8c70f646df06749d3adfe8abd9627dc91.JPG",
+    "label": "Page 2"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/f7943e92-e063-4433-9daf-cf92299d238a_Manch45107MENU159dcd7b83fb8d4ff9b9186c7b164a5abd.JPG",
+    "label": "Page 3"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/7b4bf3cb-1eea-4649-8e57-ba3ce5d16d40_Manch45107MENU1328059792173240169398bd803a996514.JPG",
+    "label": "Page 4"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/b72e4a0b-c702-41c2-bdbf-8a92c5ccd262_Manch45107MENU1439a941dbd97f4eaabf8359c6b8555b26.JPG",
+    "label": "Page 5"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/6f6911aa-9837-4da1-8681-1a936aa6a541_Manch45107MENU1643a4f91f66ce4327ac08d3ab7ca094bb.JPG",
+    "label": "Page 12"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/6c63aaea-306c-4809-9b23-a3784498a47a_Manch45107MENU7cec97a0a31b64935a19b2b5f392d1b3b.JPG",
+    "label": "Page 6"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/a866c874-2fcf-43a4-9c84-61b6012b2d7a_Manch45107MENU236f1c60cc2314913b70c25139d8fb81b.JPG",
+    "label": "Page 7"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/c5ac1381-9fb5-4423-bb17-8b7976632829_Manch45107MENU687a68215f176493796b91d5cab130e3a.JPG",
+    "label": "Page 8"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/8abb8ec1-c079-4305-9f65-5d60207aa89b_Manch45107MENU5d2c3204b90574a7eb041b50fe2103b67.JPG",
+    "label": "Page 9"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/45dfcc6f-3c37-40ec-8f23-430e9e033eee_Manch45107MENU49f549d57e9b342d5895b83af5541d699.JPG",
+    "label": "Page 10"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/7c1fa7c9-a5a9-41c5-82dc-94fd1bbeab64_Manch45107MENU368ec1bcf28154e64b67664c946e1da6d.JPG",
+    "label": "Page 11"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/d01e5aca-51ce-4d58-8397-84d7882998d5_Manch45107MENU18184d2167229c4931bc13850ecb9e4ccf.JPG",
+    "label": "Page 13"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/e945058e-b5be-49bf-84bf-c0f89d516ed1_Manch45107MENU1757d7763922b9431aa9d8590cd6411b23.JPG",
+    "label": "Page 14"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/ab1b6c02-67b8-4f3e-88df-a4444dbb5f1e_Manch45107MENU197a15ac47c4764241ba5d2cd793dd0db3.JPG",
+    "label": "Page 15"
+   },
+   {
+    "imageUrl": "https://dineout-media-assets.swiggy.com/swiggy/image/upload/DINEOUT_ALL_RESTAURANTS/IMAGES/RESTAURANT_IMAGE_SERVICE/2026/10/1/cba45380-8234-4a36-80da-216224d5f02c_Manch45107MENU203a80e9ccb001447c89926a99ff5533ce.JPG",
+    "label": "Page 16"
+   }
+  ],
+  "menuImageGroups": [
+   {
+    "title": "Beverage • 6 pages",
+    "count": 6
+   },
+   {
+    "title": "Food • 10 pages",
+    "count": 10
+   }
+  ]
+ }
+}

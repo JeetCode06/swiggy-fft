@@ -11,6 +11,7 @@ export class FakeLive {
     const read = (f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
     this.search = read('search_restaurants_dineout.json');
     this.bridge = read('menu-bridge.json');
+    try { this.details_ = read('details.json'); } catch { this.details_ = {}; }
     this.slotText = Object.fromEntries(['565298', '1493093', '549081'].map((id) => [id, read(`slots-${id}.json`).textStart]));
     // Cafés whose real menus were recorded, as Dineout would list them.
     this.cafes = this.bridge.map((b, k) => ({ id: `c${k}`, name: b.dineout, cuisine: ['Cafe'], locality: 'Kozhikode', rating: { value: '4.3', count: 0 }, costForTwo: k % 2 ? '₹700 for two' : '', offers: [{ offerTitle: '20% cashback' }] }));
@@ -23,10 +24,13 @@ export class FakeLive {
   }
   async details(id) {
     const costs = { 565298: 900, 1493093: 800, 1468526: 1600, 1455268: 600 }; // what get_restaurant_details would fill in
-    // Menu photos: the recorded search has restaurant images; they stand in for menu images here.
-    const img = this.search.restaurants.find((r) => r.id === String(id))?.imageUrl;
-    const menuImages = img ? [{ url: img, label: 'Menu page 1' }, { url: img, label: 'Menu page 2' }] : [];
-    return costs[id] ? { costForTwo: costs[id], estimatedPerHead: costs[id] / 2, cuisines: ['Kerala', 'Arabian'], rating: undefined, amenities: ['Parking Available', 'Family Friendly'], menuImages } : { amenities: ['Wifi'], menuImages };
+    // Real get_restaurant_details responses recorded on 9 Dec 2026 (details.json), matched by name.
+    // Menu photos come only from those real menu pages; restaurants without a recording get none.
+    const name = this.search.restaurants.find((r) => r.id === String(id))?.name || this.cafes.find((c) => c.id === String(id))?.name;
+    const rec = name && this.details_[name];
+    const menuImages = (rec?.menuImages || []).filter((i) => /^https:\/\//.test(i.imageUrl)).slice(0, 12).map((i) => ({ url: i.imageUrl, label: i.label || '' }));
+    if (rec) { const cft = Number(String(rec.costForTwo ?? '').replace(/[^\d.]/g, '')) || costs[id]; return { costForTwo: cft, estimatedPerHead: cft ? cft / 2 : undefined, cuisines: rec.cuisines || [], rating: Number(rec.avgRating) || undefined, amenities: rec.amenities || [], menuImages, timings: rec.timings }; }
+    return costs[id] ? { costForTwo: costs[id], estimatedPerHead: costs[id] / 2, cuisines: ['Kerala', 'Arabian'], rating: undefined, amenities: ['Parking Available', 'Family Friendly'], menuImages: [] } : { amenities: ['Wifi'], menuImages: [] };
   }
   async addressInfo(loc = locationFor()) { return { id: 'addr-test', label: 'Hostel', by: 'city' }; }
   async addressId() { return 'addr-test'; }

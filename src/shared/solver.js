@@ -6,6 +6,7 @@
 // The solver is deliberately NOT an LLM. Prices and constraints must be exact, so the model is
 // used only to parse free text into these structures and to explain the result (server/ai.js).
 
+import { cuisineMatches, moodsFor } from './catalog.js';
 import { TAX_RATE, dietAllows, mainAllows, norm, fmtRupees, DIETS } from './model.js';
 
 const PREF_WEIGHT = { want: 4, cuisine: 2, craving: 1.5, avoid: 1.5 };
@@ -32,7 +33,7 @@ function wantMatches(want, item, venue) {
   if (!nw) return false;
   if (canon(venue.name).includes(nw)) return true;
   if (item) {
-    const hay = canon([item.name, item.cuisine, ...(item.tags || [])].join(' '));
+    const hay = canon([item.name, item.cuisine, ...moodsOf(item)].join(' '));
     if (hay.includes(nw)) return true;
     const tokens = nw.split(' ').filter((t) => t.length > 2);
     if (tokens.length && tokens.every((t) => hay.includes(t))) return true;
@@ -40,18 +41,24 @@ function wantMatches(want, item, venue) {
   return false;
 }
 
+// Moods a dish fits: tags the menu gave it, plus what its name and section say ("Chilli Chicken" is spicy).
+const moodCache = new WeakMap();
+const moodsOf = (i) => { let m = moodCache.get(i); if (!m) { m = [...new Set([...(i.tags || []), ...moodsFor(i.name, i.section)])]; moodCache.set(i, m); } return m; };
+
 function prefSatisfied(pref, items, venue, estimated) {
   if (pref.kind === 'cuisine') {
-    if (estimated) return (venue.cuisines || []).some((c) => pref.values.includes(c));
-    return items.some((i) => pref.values.includes(i.cuisine));
+    // A cuisine belongs to the restaurant: any of its labels counts ("Cafe, Italian" satisfies Italian;
+    // a "Kerala" place satisfies South Indian).
+    if ((venue.cuisines || []).some((c) => pref.values.some((w) => cuisineMatches(w, c)))) return true;
+    return !estimated && items.some((i) => i.cuisine && pref.values.some((w) => cuisineMatches(w, i.cuisine)));
   }
   if (pref.kind === 'craving') {
     if (estimated) return false; // cannot be known without a menu
-    return items.some((i) => (i.tags || []).includes(pref.values[0]));
+    return items.some((i) => moodsOf(i).includes(pref.values[0]));
   }
   if (pref.kind === 'avoid') {
     if (estimated) return false;
-    return !items.some((i) => (i.tags || []).includes(pref.values[0]));
+    return !items.some((i) => moodsOf(i).includes(pref.values[0]));
   }
   // want
   if (estimated) return wantMatches(pref.values[0], null, venue);

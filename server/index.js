@@ -8,6 +8,7 @@ import { VENUES, fixtureSlots } from '../src/data/fixtures.js';
 import { solve, switchReport, bestMealForPerson } from '../src/shared/solver.js';
 import { computeRewards } from '../src/shared/rewards.js';
 import { toPaise, TAX_RATE, DIETS, CUISINES, CRAVINGS } from '../src/shared/model.js';
+import { DISHES } from '../src/shared/catalog.js';
 import { parsePrefs, aiEnabled } from './ai.js';
 import { startVerification, confirmVerification, studentFor } from './verify.js';
 import { computeSettlement, parseDineoutOffer, demoBillToPay } from '../src/shared/settle.js';
@@ -208,12 +209,12 @@ class HttpError extends Error {
     this.code = code;
   }
 }
-const readBody = (req) =>
+const readBody = (req, limit = 2e6) =>
   new Promise((resolve, reject) => {
     let d = '';
     req.on('data', (c) => {
       d += c;
-      if (d.length > 2e6) reject(new HttpError(413, 'Body too large'));
+      if (d.length > limit) reject(new HttpError(413, limit > 2e6 ? 'That photo is too big. Try again; the app shrinks it first.' : 'Body too large'));
     });
     req.on('end', () => {
       try {
@@ -300,7 +301,8 @@ function view(s, req) {
     notice: s.notice || null,
     location: s.location ? { id: s.location, label: locationFor(s.location)?.label } : null,
     plan: s.plan ? { date: s.plan.date, time: s.plan.time, where: s.plan.place ? 'Near the host' : (live ? locationFor(s.location)?.label : 'Demo restaurants') } : null,
-    orders: s.orders || [],
+    lines: s.lines || [],
+    scan: s.scan || null,
     again: me?.isHost && s.stage === 'gather' ? s.again || null : null,
     menuForBill: billMenu(s),
     pickProblem: s.selectedVenueId && selected && !selected.feasible && s.stage === 'gather' ? selected.blockers.map((b) => `${b.name}: ${b.reason}`) : null,
@@ -340,10 +342,19 @@ function unlockHints(people, venues, sol) {
   return hints.sort((a, b) => a.need - a.has - (b.need - b.has)).slice(0, 3);
 }
 
-/** Someone left: their dishes go, and they come off dishes others shared with them. */
+/** Someone left: their name comes off every bill line. */
 function dropOrdersOf(s, id) {
-  s.orders = (s.orders || []).filter((o) => o.by !== id).map((o) => ({ ...o, sharedWith: o.sharedWith.filter((x) => x !== id) }));
+  s.lines = (s.lines || []).map((l) => ({ ...l, claims: l.claims.filter((x) => x !== id) }));
 }
+const lineFrom = (l, k) => {
+  const name = String(l.name || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+  const pricePaise = Number.isFinite(l.pricePaise) ? Math.round(l.pricePaise) : toPaise(l.price);
+  const qty = Math.round(Number(l.qty) || 1);
+  if (!name) throw new HttpError(400, 'Every line needs a name');
+  if (!(pricePaise >= 100) || pricePaise > toPaise(100000)) throw new HttpError(400, `"${name}" needs an amount between ₹1 and ₹1,00,000`);
+  if (qty < 1 || qty > 50) throw new HttpError(400, 'Quantity must be 1 to 50');
+  return { id: l.id || rid(3), name, qty, pricePaise, kind: l.kind === 'shared' ? 'shared' : 'item', tax: /\b(c\s*gst|s\s*gst|i\s*gst|gst|vat|cess|tax|service)\b/i.test(name), everyone: l.kind === 'shared' || !!l.everyone, claims: [] };
+};
 
 // ---------- votes: "works for me" / "not for me" ----------
 function votesOf(s) {
@@ -391,7 +402,7 @@ function archive(s, status) {
   const perPerson = {};
   for (const p of s.people) {
     if (!p.student) continue;
-    perPerson[p.student.key] = items.filter((i) => i.consumers.some((c) => (typeof c === 'string' ? c : c.id) === p.id)).map((i) => i.name);
+    perPerson[p.student.key] = items.filter((i) => !i.shared && i.consumers.some((c) => (typeof c === 'string' ? c : c.id) === p.id)).map((i) => i.name);
     if (!perPerson[p.student.key].length && s.selectedVenueId) {
       const sel = solve(readyPeople(s), venuePool(s)).ranked.find((r) => r.venue.id === s.selectedVenueId);
       perPerson[p.student.key] = sel?.perPerson.find((x) => x.personId === p.id)?.meal.items.map((i) => i.name) || [];
@@ -411,7 +422,7 @@ function archive(s, status) {
     venueId: venue?.id || s.booking?.venueId || null, venueName: s.booking?.venueName || null, cuisines: venue?.cuisines || [], area: venue?.area || null,
     when: s.booking ? { date: s.booking.dateStr, time: s.booking.displayTime } : s.plan ? { date: s.plan.date, time: s.plan.time } : null,
     members: s.people.filter((p) => p.student).map((p) => ({ key: p.student.key, name: p.name })),
-    dishes: [...new Set(items.map((i) => i.name))],
+    dishes: [...new Set(items.filter((i) => !i.shared).map((i) => i.name))],
     perPerson,
     mine,
     paidPaise: s.settlement?.paidPaise || 0,
@@ -446,7 +457,7 @@ async function api(req, res, u) {
   let r;
 
   if ((r = m('GET', /^\/api\/config$/)))
-    return send(res, 200, { locations: Object.values(LOCATIONS).map((l) => ({ id: l.id, label: l.label })), defaultLocation: live ? DEFAULT_LOCATION : null, mode: MODE, ai: aiEnabled(), live: live?.status() || null, cuisines: CUISINES, cravings: CRAVINGS, diets: DIETS, taxRate: TAX_RATE, dishNames: [...new Set(VENUES.flatMap((v) => v.menu.map((i) => i.name)))] });
+    return send(res, 200, { locations: Object.values(LOCATIONS).map((l) => ({ id: l.id, label: l.label })), defaultLocation: live ? DEFAULT_LOCATION : null, mode: MODE, ai: aiEnabled(), live: live?.status() || null, cuisines: CUISINES, cravings: CRAVINGS, diets: DIETS, taxRate: TAX_RATE, dishNames: [...new Set([...DISHES, ...VENUES.flatMap((v) => v.menu.map((i) => i.name))])] });
 
   if ((r = m('GET', /^\/api\/qr$/))) {
     const text = u.searchParams.get('text') || '';
@@ -457,7 +468,7 @@ async function api(req, res, u) {
 
   if ((r = m('POST', /^\/api\/parse$/))) {
     const b = await readBody(req);
-    const names = [...new Set(VENUES.flatMap((v) => v.menu.map((i) => i.name)))];
+    const names = [...new Set([...DISHES, ...VENUES.flatMap((v) => v.menu.map((i) => i.name))])];
     return send(res, 200, await parsePrefs(String(b.text || '').slice(0, 400), names));
   }
 
@@ -509,7 +520,7 @@ async function api(req, res, u) {
       rewards: null,
       location: live ? (LOCATIONS[b.location] ? b.location : DEFAULT_LOCATION) : null,
       plan,
-      orders: [],
+      lines: [],
       again: (() => { const h = b.again && historyFor(student.emailHash).find((x) => x.id === String(b.again)); return h ? { title: h.title, names: h.members.filter((m) => m.key !== student.emailHash).map((m) => m.name) } : null; })(),
       createdAt: Date.now(),
     });
@@ -565,7 +576,7 @@ async function api(req, res, u) {
     }
 
     if (req.method !== 'POST' && req.method !== 'PUT') throw new HttpError(405, 'Method not allowed');
-    const b = await readBody(req);
+    const b = await readBody(req, action === 'scan' ? 12e6 : 2e6);
     if (s.archived && action !== 'pay' && action !== 'join') throw new HttpError(409, s.endedAs === 'cancelled' ? 'This plan was cancelled. Start a new group.' : 'This group is finished. Start a new group.');
 
     if (action === 'join') {
@@ -750,32 +761,61 @@ async function api(req, res, u) {
       return send(res, 200, view(s, req));
     }
 
-    // ---- after dinner: everyone adds what they had ----
-    if (action === 'order' || action === 'order-remove' || action === 'orders-done') {
+    // ---- after dinner: the host scans the bill, and everyone puts their name on what they had ----
+    if (['scan', 'line', 'line-remove', 'claim'].includes(action)) {
       const me = needMe(s, req);
       if (!s.booking) throw new HttpError(409, 'Book a table first');
-      if (s.bill) throw new HttpError(409, 'The bill has been split. Ask the host to reopen it to change dishes');
-      s.orders ||= [];
-      if (action === 'order') {
-        const name = String(b.name || '').trim().slice(0, 60);
-        if (!name) throw new HttpError(400, 'Name the dish');
-        const price = Number(b.price);
-        if (!Number.isFinite(price) || price < 1 || price > 50000) throw new HttpError(400, 'Enter the dish price from the menu, between ₹1 and ₹50,000');
-        const qty = Math.round(Number(b.qty) || 1);
-        if (qty < 1 || qty > 20) throw new HttpError(400, 'Quantity must be 1 to 20');
-        const ids = new Set(s.people.map((p) => p.id));
-        const sharedWith = [...new Set((Array.isArray(b.sharedWith) ? b.sharedWith : []).map(String))].filter((id) => ids.has(id) && id !== me.id);
-        if (s.orders.length >= 150) throw new HttpError(409, 'That is a lot of dishes. Ask the host to split equally instead');
-        s.orders.push({ id: rid(3), by: me.id, name, qty, pricePaise: toPaise(price * qty), unitPaise: toPaise(price), sharedWith, at: Date.now() });
-        me.orderDone = false;
-      } else if (action === 'order-remove') {
-        const o = s.orders.find((x) => x.id === b.id);
-        if (!o) throw new HttpError(404, 'That dish is already gone');
-        if (o.by !== me.id && !me.isHost) throw new HttpError(403, 'Only the person who added it (or the host) can remove it');
-        s.orders = s.orders.filter((x) => x.id !== o.id);
+      if (s.bill) throw new HttpError(409, 'The bill has been split. Ask the host to reopen it to change anything');
+      s.lines ||= [];
+      if (action === 'scan') {
+        needHost(s, req);
+        const m = String(b.image || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+        if (!m) throw new HttpError(400, 'Send a photo of the bill');
+        if (s.lines.some((l) => l.claims.length) && b.replace !== true) throw new HttpError(409, 'People have already put their names on lines. Scanning again starts over');
+        const { scanBill } = await import('./scan.js');
+        let r;
+        try { r = await scanBill(Buffer.from(m[2], 'base64'), m[1]); } catch (e) { throw new HttpError(e.status || 502, e.status ? e.message : `Couldn't read that photo (${e.message.slice(0, 80)}). Try again, or type the bill in`); }
+        if (!r.lines.length) throw new HttpError(422, r.warnings[0]);
+        s.lines = r.lines.slice(0, 80).map(lineFrom);
+        s.scan = { source: r.source, printedTotalPaise: r.printedTotalPaise, adjustPaise: r.adjustPaise, warnings: r.warnings, at: Date.now() };
+        for (const p of s.people) p.orderDone = false;
+      } else if (action === 'line') {
+        needHost(s, req);
+        if (b.id) {
+          const l = s.lines.find((x) => x.id === b.id);
+          if (!l) throw new HttpError(404, 'That line is gone');
+          const next = lineFrom({ ...l, ...b, kind: b.kind || l.kind, pricePaise: 'price' in b ? undefined : l.pricePaise, price: b.price }, 0);
+          Object.assign(l, { name: next.name, qty: next.qty, pricePaise: next.pricePaise, kind: next.kind });
+        } else {
+          if (s.lines.length >= 80) throw new HttpError(409, 'That is a long bill. Split equally instead');
+          s.lines.push(lineFrom(b, s.lines.length));
+          s.scan ||= { source: 'typed', printedTotalPaise: null, adjustPaise: 0, warnings: [], at: Date.now() };
+        }
+      } else if (action === 'line-remove') {
+        needHost(s, req);
+        s.lines = s.lines.filter((x) => x.id !== b.id);
       } else {
-        me.orderDone = b.done !== false;
+        // claim: your own name on a line (anyone), someone else's (host), or "everyone"/"clear"
+        const l = s.lines.find((x) => x.id === b.lineId);
+        if (!l) throw new HttpError(404, 'That line is gone');
+        const who = b.personId || me.id;
+        if (who !== me.id && !me.isHost) throw new HttpError(403, 'Only the host can put someone else\'s name on a line');
+        if (!s.people.some((p) => p.id === who)) throw new HttpError(404, 'Not in this group');
+        if (b.op === 'everyone') { l.everyone = true; l.claims = []; }
+        else if (b.op === 'clear') { if (!me.isHost) throw new HttpError(403, 'Only the host can clear a line'); l.everyone = false; l.claims = []; }
+        else {
+          if (l.everyone) { l.everyone = false; l.claims = s.people.map((p) => p.id); } // "everyone" becomes an explicit list you can edit
+          l.claims = l.claims.includes(who) ? l.claims.filter((x) => x !== who) : [...l.claims, who];
+        }
       }
+      putSession(s); broadcast(s.id);
+      return send(res, 200, view(s, req));
+    }
+
+    if (action === 'orders-done') { // "I've put my name on everything I had"
+      const me = needMe(s, req);
+      if (!s.booking || s.bill) throw new HttpError(409, 'Not now');
+      me.orderDone = b.done !== false;
       putSession(s); broadcast(s.id);
       return send(res, 200, view(s, req));
     }
@@ -789,16 +829,20 @@ async function api(req, res, u) {
       if (s.people.some((p) => !p.student)) throw new HttpError(403, 'Everyone must be a verified student to split through Swiggy');
       const people = s.people.map((p) => ({ id: p.id, name: p.name }));
       const mode = b.mode === 'equal' ? 'equal' : 'items';
-      const billTotalPaise = toPaise(b.billTotal);
+      const linesSum = (s.lines || []).reduce((t, l) => t + l.pricePaise, 0) + (s.scan?.adjustPaise || 0);
+      const billTotalPaise = b.billTotal != null && b.billTotal !== '' ? toPaise(b.billTotal) : s.scan?.printedTotalPaise || linesSum;
       if (!(billTotalPaise > 0) || billTotalPaise > toPaise(500000)) throw new HttpError(400, 'Enter the total printed on the restaurant\'s bill');
-      const present = new Set(s.people.map((p) => p.id));
-      // Dishes come from what each person added, never from the request, so nobody can be charged for a dish they didn't add or share.
-      const items = (s.orders || []).map((o) => ({ id: o.id, name: o.qty > 1 ? `${o.name} ×${o.qty}` : o.name, pricePaise: o.pricePaise, consumers: [o.by, ...o.sharedWith].filter((id) => present.has(id)) })).filter((i) => i.consumers.length);
+      const everyoneIds = s.people.map((p) => p.id);
+      const present = new Set(everyoneIds);
+      const lines = s.lines || [];
+      const unclaimed = lines.filter((l) => !l.everyone && !l.claims.some((id) => present.has(id)));
       if (mode === 'items') {
-        if (!items.length) throw new HttpError(400, 'Nobody has added a dish yet. Ask everyone to add what they had, or split equally');
-        const notDone = s.people.filter((p) => !p.orderDone && p.id !== host.id);
-        if (notDone.length && b.force !== true) throw new HttpError(409, `${notDone.map((p) => p.name).join(', ')} ${notDone.length > 1 ? "haven't" : "hasn't"} finished adding dishes`);
+        if (!lines.length) throw new HttpError(400, 'Scan the bill (or type it in) first, or split equally');
+        if (unclaimed.length && b.force !== true) throw new HttpError(409, `Nobody has put their name on ${unclaimed.map((l) => l.name).slice(0, 3).join(', ')}${unclaimed.length > 3 ? ` and ${unclaimed.length - 3} more` : ''}`);
       }
+      // Lines come only from the scanned (or typed) bill, never from the request. Unclaimed lines are split
+      // between everyone when the host splits anyway; shared lines (tax, service, water) always are.
+      const items = lines.map((l) => ({ id: l.id, shared: !!l.everyone, name: l.qty > 1 ? `${l.name} ×${l.qty}` : l.name, pricePaise: l.pricePaise, consumers: l.everyone || !l.claims.some((id) => present.has(id)) ? everyoneIds : l.claims.filter((id) => present.has(id)) }));
       // Price the bill the way Dineout Pay would. Live: create_cart(cartType DINEOUT, billAmount) returns
       // bill.billToPay with the restaurant's offers applied; it creates a cart only, no payment.
       // It runs only when ALLOW_LIVE_CART=1; otherwise the restaurant's listed "Flat N% off" is applied.
@@ -818,10 +862,10 @@ async function api(req, res, u) {
       } catch (e) { throw new HttpError(400, e.message); }
       const subtotal = items.reduce((t, i) => t + i.pricePaise, 0);
       const checks = [];
-      if (mode === 'items' && billTotalPaise > subtotal * 1.35) checks.push(`The bill is ${inr(billTotalPaise - subtotal)} more than the dishes added. Has someone missed a dish?`);
-      if (mode === 'items' && billTotalPaise < subtotal) checks.push(`The bill is ${inr(subtotal - billTotalPaise)} less than the dishes added, so everyone's share is a little lower.`);
+      if (mode === 'items' && Math.abs(billTotalPaise - subtotal) > 100) checks.push(billTotalPaise > subtotal ? `The total is ${inr(billTotalPaise - subtotal)} more than the bill's lines. It's shared in proportion to what each person had.` : `The total is ${inr(subtotal - billTotalPaise)} less than the bill's lines (a discount?), so everyone's share is a little lower.`);
+      if (mode === 'items' && unclaimed.length) checks.push(`Nobody claimed ${unclaimed.map((l) => l.name).join(', ')}, so ${unclaimed.length > 1 ? 'they were' : 'it was'} split between everyone.`);
       const nothing = settlement.perPerson.filter((p) => p.payPaise === 0).map((p) => p.name);
-      if (nothing.length) checks.push(`${nothing.join(', ')} added no dishes, so ${nothing.length > 1 ? 'they pay' : 'pays'} nothing.`);
+      if (nothing.length) checks.push(`${nothing.join(', ')} had nothing on the bill, so ${nothing.length > 1 ? 'they pay' : 'pays'} nothing.`);
       s.bill = { items, mode, billTotalPaise, pricing, settlement, checks, groupOffer: venue.groupOffer || null, submittedAt: Date.now() };
       // A zero share needs no payment; nobody is ever asked to pay a negative amount.
       s.payments = Object.fromEntries(settlement.perPerson.map((p) => [p.id, p.payPaise > 0 ? { status: 'due', amountPaise: p.payPaise } : { status: 'nothing', amountPaise: 0 }]));
@@ -836,7 +880,7 @@ async function api(req, res, u) {
       needHost(s, req);
       if (!s.bill || s.settlement) throw new HttpError(409, 'Nothing to reopen');
       if (Object.values(s.payments || {}).some((p) => p.status === 'paid')) throw new HttpError(409, 'Someone has already paid, so the bill can\'t change');
-      s.bill = null; s.payments = {}; s.stage = 'booked';
+      s.bill = null; s.payments = {}; s.stage = 'booked'; // the lines and names stay, so only the mistake needs fixing
       for (const p of s.people) p.orderDone = false;
       putSession(s); broadcast(s.id);
       return send(res, 200, view(s, req));

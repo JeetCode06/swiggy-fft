@@ -1,6 +1,7 @@
 // Group Dine UI (no framework). All user-supplied text goes through esc().
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const norm = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const rs = (n) => '₹' + Math.round(Number(n)).toLocaleString('en-IN');
 const rs2 = (p) => '₹' + (p / 100).toLocaleString('en-IN', { minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2 });
@@ -380,7 +381,7 @@ function receiptHtml() {
         ${me.discountPaise ? `<div><span>Your part of the Dineout Pay offer</span><b style="color:var(--ok)">−${rs2(me.discountPaise)}</b></div>` : ''}
         ${reward ? `<div><span>Student group reward, as Dine Cash</span><b style="color:var(--ok)">+${rs2(reward)}</b></div>` : ''}
         <div class="rc-total"><span>You saved</span><b>${rs2(saved)}</b></div></div>` : ''}
-      ${me.lines.length ? `<p class="small" style="margin-top:12px"><span class="mute">You had</span> ${esc(me.lines.map((l) => l.name + (l.sharedWith ? ` (shared by ${l.sharedWith + 1})` : '')).join(', '))}</p>` : ''}
+      ${(() => { const ate = me.lines.filter((l) => !V.bill.items.find((i) => i.id === l.itemId)?.shared); return ate.length ? `<p class="small" style="margin-top:12px"><span class="mute">You had</span> ${esc(ate.map((l) => l.name + (l.sharedWith ? ` (shared by ${l.sharedWith + 1})` : '')).join(', '))}<span class="mute">, plus your part of tax and charges</span></p>` : ''; })()}
     </div>
     <div class="rc-table">
       <div class="rc-faces">${V.people.map((p) => `<span title="${esc(p.name)}">${av(p, 's')}</span>`).join('')}</div>
@@ -480,6 +481,18 @@ function applyParsed(r) {
   return { got, notes };
 }
 
+/** A searchable chip list: what you've picked, then the most popular (or what matches your search), then "Show all". */
+const pickerOpen = {};
+function drawPicker(id, all, picked, label) {
+  const box = $('#' + id), q = norm($(`#${id}Q`)?.value || '');
+  const hits = q ? all.filter((x) => norm(x).includes(q)) : all;
+  const rest = hits.filter((x) => !picked.includes(x));
+  const shown = q || pickerOpen[id] ? rest : rest.slice(0, 12);
+  box.innerHTML = [...picked.map((x) => `<button class="chip" data-k="${esc(x)}" aria-pressed="true">${esc(label(x))}</button>`), ...shown.map((x) => `<button class="chip" data-k="${esc(x)}" aria-pressed="false">${esc(label(x))}</button>`)].join('')
+    + (q && !hits.length ? `<span class="small mute">No match for "${esc($(`#${id}Q`).value)}".</span>` : '')
+    + (!q && rest.length > 12 ? `<button class="linkbtn" data-more="${id}">${pickerOpen[id] ? 'Show fewer' : `Show all ${all.length}`}</button>` : '');
+}
+
 function mountPrefs() {
   const el = $('#prefs');
   el.dataset.mounted = '1';
@@ -499,10 +512,12 @@ function mountPrefs() {
     <label class="f">What do you eat? <span class="faint">(always respected)</span></label>
     <div class="chips" id="diets">${Object.keys(DIET_LABEL).filter((k) => config.diets[k]).map((k) => `<button class="chip" data-k="${k}" aria-pressed="false" title="${esc(DIET_HINT[k])}">${markFor(k)}${esc(DIET_LABEL[k])}</button>`).join('')}</div>
     <p class="tiny faint" id="dietHint"></p>
-    <label class="f">Cuisines you'd enjoy <span class="faint">(nice to have)</span></label>
-    <div class="chips" id="cuis">${config.cuisines.map((c) => `<button class="chip" data-k="${esc(c)}" aria-pressed="false">${esc(c)}</button>`).join('')}</div>
-    <label class="f">In the mood for</label>
-    <div class="chips" id="cravs">${config.cravings.map((c) => `<button class="chip" data-k="${esc(c)}" aria-pressed="false">${esc(cap(c))}</button>`).join('')}</div>
+    <label class="f" for="cuisQ">Cuisines you'd enjoy <span class="faint">(nice to have)</span></label>
+    <input id="cuisQ" type="search" class="psearch" placeholder="Search ${config.cuisines.length} cuisines: Arabian, Momos, Bengali…" autocomplete="off">
+    <div class="chips" id="cuis"></div>
+    <label class="f" for="cravQ">In the mood for</label>
+    <input id="cravQ" type="search" class="psearch" placeholder="Search ${config.cravings.length} moods: smoky, tangy, comfort…" autocomplete="off">
+    <div class="chips" id="cravs"></div>
     <button class="btn primary block" id="save" style="margin-top:20px;height:50px">Save my choices</button>
     <p class="tiny faint" id="saveNote" style="text-align:center"></p>`;
   const touch = () => { dirty = true; $('#saveNote').textContent = 'Unsaved changes'; renderDock(); };
@@ -511,8 +526,8 @@ function mountPrefs() {
     $('#bud').value = draft.budget;
     for (const b of $$('#diets .chip', el)) b.setAttribute('aria-pressed', String(b.dataset.k === draft.diet));
     $('#dietHint').textContent = draft.diet ? DIET_HINT[draft.diet] : '';
-    for (const b of $$('#cuis .chip', el)) b.setAttribute('aria-pressed', String(draft.cuisines.includes(b.dataset.k)));
-    for (const b of $$('#cravs .chip', el)) b.setAttribute('aria-pressed', String(draft.cravings.includes(b.dataset.k)));
+    drawPicker('cuis', config.cuisines, draft.cuisines, (c) => c);
+    drawPicker('cravs', config.cravings, draft.cravings, cap);
     $('#wants').innerHTML = [
       ...draft.wants.map((w, i) => `<button class="chip on" data-w="${i}" aria-label="Remove ${esc(w)}">${esc(w)} <span aria-hidden="true">✕</span></button>`),
       ...draft.avoid.map((a, i) => `<button class="chip" data-a="${i}" aria-label="Remove not ${esc(a)}">Not ${esc(a)} <span aria-hidden="true">✕</span></button>`),
@@ -523,8 +538,11 @@ function mountPrefs() {
   $('#bud').oninput = (e) => { draft.budget = Number(e.target.value); $('#budv').textContent = rs(draft.budget); touch(); };
   $('#diets').onclick = (e) => { const b = e.target.closest('.chip'); if (b) { draft.diet = b.dataset.k; touch(); sync(); } };
   const toggle = (arr) => (e) => { const b = e.target.closest('.chip'); if (!b) return; const k = b.dataset.k, i = draft[arr].indexOf(k); if (i >= 0) draft[arr].splice(i, 1); else { draft[arr].push(k); if (arr === 'cravings') draft.avoid = draft.avoid.filter((x) => x !== k); } touch(); sync(); };
-  $('#cuis').onclick = toggle('cuisines');
-  $('#cravs').onclick = toggle('cravings');
+  const more = (e) => { const m = e.target.closest('[data-more]'); if (m) { pickerOpen[m.dataset.more] = !pickerOpen[m.dataset.more]; sync(); return true; } return false; };
+  $('#cuis').onclick = (e) => { if (!more(e)) toggle('cuisines')(e); };
+  $('#cravs').onclick = (e) => { if (!more(e)) toggle('cravings')(e); };
+  $('#cuisQ').oninput = () => drawPicker('cuis', config.cuisines, draft.cuisines, (c) => c);
+  $('#cravQ').oninput = () => drawPicker('cravs', config.cravings, draft.cravings, cap);
   const note = (html, tone = 'mute') => { $('#askNote').innerHTML = html; $('#askNote').style.color = tone === 'ok' ? 'var(--ok)' : tone === 'warn' ? 'var(--warn)' : 'var(--ink-2)'; };
   let busy = false;
   const ask = async () => {
@@ -580,7 +598,7 @@ function renderSwitch() {
 const menuBadge = (v) => v.source === 'fixture' ? '<span class="sim">demo menu</span>'
   : v.menuSource === 'structured' ? '<span class="pill ok" title="Dishes and prices from this restaurant\'s Swiggy delivery menu">Real menu</span>'
   : v.menuStatus === 'pending' ? '<span class="sim">loading menu…</span>' : '<span class="sim" title="No matching Swiggy menu found">spend estimated</span>';
-const dishList = () => (V?.dishNames?.length ? V.dishNames : config.dishNames);
+const dishList = () => [...new Set([...(V?.dishNames || []), ...(config.dishNames || [])])]; // today's real menus first, then the full catalog
 const ringFor = (sat) => (sat >= 0.99 ? 'var(--ok)' : sat >= 0.5 ? 'var(--egg)' : 'var(--bad)');
 function venueCard(r, rank) {
   const v = r.venue, isSel = V.selectedVenueId === v.id, o = r.offer;
@@ -630,6 +648,7 @@ function votedLine() {
 
 function renderResults() {
   const el = $('#results');
+  const lq = $('#lq'), keepQ = lq?.value || '', keepFocus = document.activeElement === lq;
   if (V.archived) { el.innerHTML = ''; return; }
   if (V.stage !== 'gather') { el.innerHTML = ''; return; }
   const { ranked, rejected } = V.solution;
@@ -646,14 +665,15 @@ function renderResults() {
   if (ls && ['searching', 'menus'].includes(ls.state) && !ranked.length && !rejected.length) { el.innerHTML = liveBanner; return; }
   const crew = (V.crew?.together || [])[0];
   const crewCard = crew ? `<div class="switch compact ok"><h3>You've eaten together before</h3><p class="small">${esc(crew.names.join(', '))} went to ${esc(crew.venueName || 'a restaurant')} on ${esc(new Date(crew.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}${crew.dishes.length ? ` and had ${esc(crew.dishes.slice(0, 3).join(', '))}` : ''}. Places you've been are marked below.</p></div>` : '';
-  let html = liveBanner + crewCard + `<div class="row between" style="align-items:flex-end"><div><h2>${ranked.length ? `${ranked.length} place${ranked.length > 1 ? 's work' : ' works'} for everyone` : 'Nothing works for everyone yet'}</h2><p class="small mute">${V.readyCount < V.people.length ? `Based on ${V.readyCount} of ${V.people.length}. Waiting for ${esc(andList(V.people.filter((p) => !(p.budget && p.diet)).map((p) => p.name)))}.` : ranked.length ? 'Everyone has chosen. Say which places work for you.' : 'Everyone has chosen. One small change below would open up a place.'}</p></div></div>
+  const searchBar = config.mode === 'live' && V.me.isHost ? `<form class="rsearch" id="lform" role="search"><input id="lq" type="search" placeholder="Search Dineout: a restaurant, dish or area" maxlength="60" aria-label="Search restaurants"><button id="lsearch" class="btn primary">Search</button></form>` : '';
+  let html = searchBar + liveBanner + crewCard + `<div class="row between" style="align-items:flex-end"><div><h2>${ranked.length ? `${ranked.length} place${ranked.length > 1 ? 's work' : ' works'} for everyone` : 'Nothing works for everyone yet'}</h2><p class="small mute">${V.readyCount < V.people.length ? `Based on ${V.readyCount} of ${V.people.length}. Waiting for ${esc(andList(V.people.filter((p) => !(p.budget && p.diet)).map((p) => p.name)))}.` : ranked.length ? 'Everyone has chosen. Say which places work for you.' : 'Everyone has chosen. One small change below would open up a place.'}</p></div></div>
     ${ranked.length ? `<div class="switch compact ${V.me.isHost && V.readyCount === V.people.length ? 'ok' : ''}"><p class="small">${V.me.isHost ? (V.readyCount === V.people.length ? `<b>You make the final pick.</b> ${votedLine()}` : `<b>You make the final pick</b> once everyone has chosen. ${votedLine()}`) : `<b>${esc(V.people.find((p) => p.isHost)?.name || 'The host')} makes the final pick</b> once everyone has chosen. Tap "Works for me" or "Not for me" so they know. ${votedLine()}`}</p></div>` : ''}`;
   html += ranked.length ? ranked.map(venueCard).join('') : `<div class="switch bad"><h3>No place meets every budget and diet yet.</h3>${(V.unlock || []).length ? `<p class="small">Closest fixes:</p>${V.unlock.map((h) => `<p class="small">If <b>${esc(h.name)}</b> could go up to <b>${rs(h.need)}</b> (now ${rs(h.has)}), ${esc(h.venueName)} works for everyone.</p>`).join('')}` : '<p class="small">See what\'s blocking each place below.</p>'}</div>`;
   if (rejected.length) {
     html += `<details class="out" data-k="out"><summary>${rejected.length} place${rejected.length > 1 ? 's' : ''} ruled out, and why</summary><div style="margin-top:8px">${rejected.map((r) => `<div class="v"><b>${esc(r.venue.name)}</b>${r.blockers.map((b) => `<div class="small mute">${esc(b.name)}: ${esc(b.reason)}</div>`).join('')}</div>`).join('')}</div></details>`;
   }
-  if (config.mode === 'live' && V.me.isHost) html += `<div class="panel"><h3>Search other real restaurants</h3><div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="lq" type="text" placeholder="biryani, cafe, rooftop" maxlength="60"><button id="lsearch" class="btn">Search</button></div><p class="tiny faint">Replaces the list with Dineout results for your search. Menus are borrowed from each restaurant's Swiggy delivery listing when one exists.</p></div>`;
   el.innerHTML = html;
+  if ($('#lq')) { $('#lq').value = keepQ; if (keepFocus) $('#lq').focus(); }
   for (const b of $$('[data-select]', el)) b.onclick = guard(async () => {
     const nos = Number(b.dataset.nos || 0);
     if (nos && b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = `${nos} said no. Pick anyway?`; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = 'Pick this'; } }, 4000); return; }
@@ -662,7 +682,7 @@ function renderResults() {
   for (const b of $$('[data-pics]', el)) b.onclick = () => openPhotos(b.dataset.pics, Number(b.dataset.i));
   for (const b of $$('[data-vote]', el)) b.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/vote`, { venueId: b.dataset.vote, value: b.dataset.val }, SID); render(); });
   loadAvailability(ranked.slice(0, 3).map((r) => r.venue.id));
-  if ($('#lsearch')) $('#lsearch').onclick = guard(async () => { await api('POST', `/sessions/${SID}/live-venues`, { query: $('#lq').value }, SID); toast('Searching Dineout. Results appear as menus load.'); });
+  if ($('#lform')) $('#lform').onsubmit = guard(async (e) => { e.preventDefault(); const q = $('#lq').value.trim(); if (!q) { $('#lq').focus(); return; } await api('POST', `/sessions/${SID}/live-venues`, { query: q }, SID); toast(`Searching Dineout for "${q}"`); });
 }
 
 // ---------------- menu photo viewer ----------------
@@ -781,128 +801,156 @@ const loadSlots = guard(async () => {
   renderBook(); renderDock();
 });
 
-// ---------------- after the meal: everyone adds what they had ----------------
-// Each person adds their own dishes (picked from the restaurant's menu when Swiggy has it, so the price
-// fills in) and taps who they shared with. Everyone sees one live bill. The host enters the total
-// printed on the restaurant's bill and splits it; each person then pays only their share through Swiggy.
-const oDraft = { name: '', price: '', qty: 1, shared: [], auto: false };
+// ---------------- after the meal: scan the bill, everyone taps what they had ----------------
+// The host photographs the printed bill. Its lines show up for everyone; each person taps "Mine" on what
+// they had (shared dishes get several names), and taxes, service and water are split between everyone.
+// Then the host splits it and each person pays only their share through Swiggy.
 let splitDraft = { total: '', mode: 'items' };
+let scanState = { busy: false, error: '' };
+let lineEdit = null; // id of the line the host is editing, or 'new'
+const nameOf = (id) => V.people.find((p) => p.id === id)?.name || 'Someone';
+
+/** Shrink and sharpen the photo in the browser before it's sent: smaller upload, better OCR. */
+async function preparePhoto(file) {
+  const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error("That file isn't a photo")); i.src = URL.createObjectURL(file); });
+  const scale = Math.min(1, 2000 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+  const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
+  const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
+  let lo = 255, hi = 0;
+  for (let k = 0; k < px.length; k += 4) { const y = 0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]; px[k] = px[k + 1] = px[k + 2] = y; if (y < lo) lo = y; if (y > hi) hi = y; }
+  const span = Math.max(1, hi - lo); // stretch contrast so faded thermal paper reads better
+  for (let k = 0; k < px.length; k += 4) { const y = Math.min(255, Math.max(0, ((px[k] - lo) / span) * 255)); px[k] = px[k + 1] = px[k + 2] = y; }
+  g.putImageData(d, 0, 0);
+  return c.toDataURL('image/jpeg', 0.88);
+}
+
+function shareOf(id) {
+  const all = V.people.map((p) => p.id);
+  let t = 0;
+  for (const l of V.lines) { const who = l.everyone ? all : l.claims; if (who.includes(id)) t += l.pricePaise / who.length; }
+  return Math.round(t);
+}
 
 function renderBill() {
   const el = $('#bill');
-  if (V.stage !== 'booked' || V.archived) { el.innerHTML = ''; el.dataset.mounted = ''; return; }
-  const venue = V.selected?.venue || {};
-  if (!el.dataset.mounted) {
-    el.dataset.mounted = '1';
-    el.innerHTML = `<div class="panel"><h2>What did you have?</h2>
-      <p class="small mute" style="margin-top:6px">Add each dish you ordered${venue.name ? ` at ${esc(venue.name)}` : ''}. Shared something? Tap who you shared it with, and only one of you adds it.</p>
-      <div id="oMine" style="margin-top:12px"></div>
-      <div class="oform">
-        <label class="f" for="oName" style="margin-top:14px">Dish</label>
-        <input id="oName" type="text" list="billMenu" maxlength="60" placeholder="${(V.menuForBill || []).length ? 'Start typing, e.g. ' + esc(V.menuForBill[0].name) : 'e.g. Chicken Biryani'}" autocomplete="off"><datalist id="billMenu">${(V.menuForBill || []).map((m) => `<option value="${esc(m.name)}">${rs(m.price)}</option>`).join('')}</datalist>
-        <div class="row" style="margin-top:8px;flex-wrap:nowrap;gap:8px">
-          <div class="grow"><label class="f" for="oPrice" style="margin:0 0 6px">Menu price</label><input id="oPrice" type="number" inputmode="decimal" min="1" step="1" placeholder="₹"></div>
-          <div><label class="f" style="margin:0 0 6px">How many</label><div class="qty"><button class="btn sm" id="oMinus" aria-label="One fewer">−</button><b id="oQty">1</b><button class="btn sm" id="oPlus" aria-label="One more">+</button></div></div>
-        </div>
-        <p class="tiny faint" id="oHint" style="margin-top:6px">${(V.menuForBill || []).length ? 'Prices fill in from the restaurant\'s Swiggy menu. Change it if the bill shows a different price.' : (venue.menuImages || []).length ? 'This restaurant\'s dish list isn\'t online. <button class="linkbtn" id="oPics">See the menu photos</button> for prices.' : 'Type the price shown on the menu or bill.'}</p>
-        <label class="f">Shared with <span class="faint">(optional)</span></label><div class="chips" id="oShared"></div>
-        <button class="btn primary block" id="oAdd" style="margin-top:14px;height:48px">Add dish</button>
-        <p class="small" id="oErr" style="color:var(--bad)"></p>
-      </div>
-      <div id="oDone" style="margin-top:6px"></div>
-    </div>
-    <div class="panel" id="oTable"></div>`;
-    const name = $('#oName'), price = $('#oPrice');
-    name.value = oDraft.name; price.value = oDraft.price;
-    name.oninput = () => {
-      oDraft.name = name.value;
-      const m = (V.menuForBill || []).find((x) => x.name.toLowerCase() === name.value.trim().toLowerCase());
-      if (m && (!price.value || oDraft.auto)) { price.value = m.price; oDraft.price = String(m.price); oDraft.auto = true; }
-    };
-    price.oninput = () => { oDraft.price = price.value; oDraft.auto = false; };
-    $('#oMinus').onclick = () => { oDraft.qty = Math.max(1, oDraft.qty - 1); $('#oQty').textContent = oDraft.qty; };
-    $('#oPlus').onclick = () => { oDraft.qty = Math.min(20, oDraft.qty + 1); $('#oQty').textContent = oDraft.qty; };
-    if ($('#oPics')) $('#oPics').onclick = () => openPhotos(venue.id, 0);
-    $('#oAdd').onclick = guard(async () => {
-      const err = $('#oErr');
-      if (!oDraft.name.trim()) { err.textContent = 'Name the dish.'; name.focus(); return; }
-      if (!(Number(oDraft.price) >= 1)) { err.textContent = 'Enter its price from the menu.'; price.focus(); return; }
-      // Someone already added this dish and shared it with you? Then you probably shouldn't add it again.
-      const dupe = V.orders.find((o) => o.by !== V.me.id && o.sharedWith.includes(V.me.id) && o.name.toLowerCase() === oDraft.name.trim().toLowerCase());
-      const btn = $('#oAdd');
-      if (dupe && btn.dataset.armed !== '1') { btn.dataset.armed = '1'; err.textContent = `${nameOf(dupe.by)} already added ${dupe.name} and shared it with you. Tap again only if you had another one.`; btn.textContent = 'Add it anyway'; return; }
-      btn.dataset.armed = ''; btn.textContent = 'Add dish';
-      try { V = await api('POST', `/sessions/${SID}/order`, { name: oDraft.name.trim(), price: Number(oDraft.price), qty: oDraft.qty, sharedWith: oDraft.shared }, SID); }
-      catch (e) { err.textContent = e.message; return; }
-      err.textContent = '';
-      Object.assign(oDraft, { name: '', price: '', qty: 1, shared: [], auto: false });
-      name.value = ''; price.value = ''; $('#oQty').textContent = '1';
-      render(); name.focus();
-    });
+  if (V.stage !== 'booked' || V.archived) { el.innerHTML = ''; return; }
+  const host = V.people.find((p) => p.isHost), me = V.me.id, isHost = V.me.isHost;
+  const lines = V.lines || [];
+  const focusedId = document.activeElement?.id, keep = focusedId && $('#' + focusedId) ? { id: focusedId, v: $('#' + focusedId).value } : null;
+  if (!lines.length) {
+    el.innerHTML = isHost
+      ? `<div class="panel scanbox"><h2>Scan the bill</h2><p class="small mute" style="margin-top:6px">When the restaurant brings the bill, take a photo of it. Every line shows up here, and everyone taps what they had.</p>
+          <label class="btn primary block scanbtn ${scanState.busy ? 'busy' : ''}" style="margin-top:14px">${scanState.busy ? 'Reading the bill…' : 'Take a photo of the bill'}<input id="scanFile" type="file" accept="image/*" capture="environment" hidden ${scanState.busy ? 'disabled' : ''}></label>
+          <p class="small" style="color:var(--bad);margin-top:8px">${esc(scanState.error)}</p>
+          <p class="tiny faint" style="margin-top:4px">Flat, in good light, the whole bill in the photo. ${config.ai ? '' : 'Read on this computer, nothing is sent anywhere else.'} <button class="linkbtn" id="typeBill">Type it in instead</button></p>
+          ${lineEdit === 'new' ? lineForm(null) : ''}</div>`
+      : `<div class="panel empty"><div class="ill">🧾</div><h2>Waiting for the bill</h2><p class="mute">${esc(host?.name || 'The host')} will scan it. Then you tap what you had, and pay just your share through Swiggy.</p></div>`;
+    bindBill();
+    return;
   }
-  drawOrders();
+  const all = V.people.map((p) => p.id);
+  const unclaimed = lines.filter((l) => !l.everyone && !l.claims.length);
+  const sum = lines.reduce((t, l) => t + l.pricePaise, 0) + (V.scan?.adjustPaise || 0);
+  const printed = V.scan?.printedTotalPaise;
+  const mineTotal = shareOf(me);
+  const row = (l) => {
+    const who = l.everyone ? all : l.claims, mine = who.includes(me);
+    const per = who.length ? l.pricePaise / who.length : 0;
+    if (isHost && lineEdit === l.id) return lineForm(l);
+    return `<div class="bline ${!l.everyone && !l.claims.length ? 'open' : ''}">
+      <div class="bl-top"><div class="grow"><b>${esc(l.name)}</b>${l.qty > 1 ? ` <span class="mute">×${l.qty}</span>` : ''}</div><b class="num">${rs2(l.pricePaise)}</b></div>
+      <div class="bl-who small">${l.everyone ? `<span class="pill plain">Split between everyone</span> <span class="mute">${rs2(Math.round(per))} each</span>` : who.length ? `${esc(andList(names(who)))}${who.length > 1 ? ` <span class="mute">(${rs2(Math.round(per))} each)</span>` : ''}` : '<span style="color:var(--warn)">Nobody yet</span>'}</div>
+      <div class="bl-acts">
+        ${l.tax && l.everyone ? '' : `<button class="btn sm ${mine && !l.everyone ? 'on-like' : ''}" data-claim="${esc(l.id)}" aria-pressed="${mine && !l.everyone}">${mine && !l.everyone ? '✓ Mine' : l.everyone ? 'I didn\'t have this' : 'Mine'}</button>`}
+        ${!l.everyone ? `<button class="btn sm ghost" data-every="${esc(l.id)}">Everyone</button>` : ''}
+        ${isHost ? `<button class="btn sm ghost" data-assign="${esc(l.id)}">Names</button><button class="btn sm ghost" data-edit="${esc(l.id)}" aria-label="Edit ${esc(l.name)}">Edit</button>` : ''}
+      </div>
+      ${isHost && openAssign === l.id ? `<div class="chips" style="margin-top:8px">${V.people.map((p) => `<button class="chip" data-for="${esc(p.id)}" data-line="${esc(l.id)}" aria-pressed="${who.includes(p.id) && !l.everyone}">${esc(p.name)}</button>`).join('')}${!l.everyone && l.claims.length ? `<button class="linkbtn" data-clear="${esc(l.id)}">Clear</button>` : ''}</div>` : ''}
+    </div>`;
+  };
+  const meP = V.people.find((p) => p.id === me);
+  const doneN = V.people.filter((p) => p.orderDone).length;
+  el.innerHTML = `<div class="panel">
+      <div class="row between"><h2>Tap what you had</h2>${isHost ? '<label class="linkbtn" style="cursor:pointer">Rescan<input id="scanFile" type="file" accept="image/*" capture="environment" hidden></label>' : ''}</div>
+      <p class="small mute" style="margin-top:4px">Shared a dish? Everyone who had some taps Mine, and it's split between you. Taxes, service and water are split between everyone.</p>
+      ${(V.scan?.warnings || []).length && isHost ? `<div class="switch compact warn" style="margin-top:10px">${V.scan.warnings.map((w) => `<p class="small">${esc(w)}</p>`).join('')}</div>` : ''}
+      <div class="mytotal"><span>Your part so far</span><b class="num">${rs2(mineTotal)}</b></div>
+      <div class="blines">${lines.map(row).join('')}</div>
+      ${isHost ? (lineEdit === 'new' ? lineForm(null) : '<button class="btn sm" id="addLine" style="margin-top:10px">Add a line the scan missed</button>') : ''}
+      <div style="margin-top:14px">${meP?.orderDone ? `<p class="small" style="color:var(--ok)"><b>✓ You're done.</b> <button class="linkbtn" id="oUndo">I missed something</button></p>` : '<button class="btn block" id="oFin" style="height:46px">That\'s everything I had</button>'}</div>
+    </div>
+    <div class="panel">
+      <div class="row between"><h2>The bill</h2><span class="pill ${unclaimed.length ? 'warn' : 'ok'}">${unclaimed.length ? `${unclaimed.length} line${unclaimed.length > 1 ? 's' : ''} unclaimed` : 'Every line claimed'}</span></div>
+      <div style="margin-top:8px">${V.people.map((p) => `<div class="oline">${av(p, 's')}<div class="grow"><b>${esc(p.name)}</b><div class="tiny ${p.orderDone ? '' : 'mute'}" style="${p.orderDone ? 'color:var(--ok)' : ''}">${p.orderDone ? '✓ Done' : 'Tapping…'}</div></div><span class="num small">${rs2(shareOf(p.id))}</span></div>`).join('')}</div>
+      <p class="small mute" style="margin-top:8px">Lines add up to ${rs2(sum)}${printed ? `. The bill says ${rs2(printed)}.` : '.'} ${doneN}/${V.people.length} done.</p>
+      ${isHost ? `<div class="splitbox"><label class="f" for="bTotal">Total on the bill</label>
+        <input id="bTotal" type="number" inputmode="decimal" min="1" step="0.01" value="${esc(splitDraft.total || (printed ? printed / 100 : ''))}" placeholder="${(sum / 100).toFixed(2)}">
+        <div class="row between" style="margin-top:12px"><span class="small mute">Split by</span><div class="seg"><button data-sm="items" class="${splitDraft.mode === 'items' ? 'on' : ''}">What each had</button><button data-sm="equal" class="${splitDraft.mode === 'equal' ? 'on' : ''}">Equally</button></div></div>
+        <button class="btn primary block" id="bSplit" style="height:50px;margin-top:14px">Split the bill</button><p class="small" id="bErr" style="color:var(--bad)"></p></div>`
+      : `<p class="small mute" style="margin-top:10px">When every line has a name, ${esc(host?.name || 'the host')} splits the bill. Then you pay just your part through Swiggy.</p>`}
+    </div>`;
+  if (keep && $('#' + keep.id)) { $('#' + keep.id).value = keep.v; $('#' + keep.id).focus(); }
+  bindBill();
+}
+let openAssign = null;
+
+function lineForm(l) {
+  return `<div class="lineform"><div class="row" style="gap:8px;flex-wrap:nowrap"><input id="lfName" type="text" maxlength="60" placeholder="Dish or charge" value="${esc(l?.name || '')}" list="billMenu"><input id="lfQty" type="number" min="1" max="50" step="1" value="${l?.qty || 1}" style="width:70px" aria-label="Quantity"></div>
+    <datalist id="billMenu">${(V.menuForBill || []).map((m) => `<option value="${esc(m.name)}">`).join('')}</datalist>
+    <div class="row" style="gap:8px;margin-top:8px;flex-wrap:nowrap"><input id="lfPrice" type="number" inputmode="decimal" min="1" step="0.01" placeholder="Amount on the bill (₹)" value="${l ? l.pricePaise / 100 : ''}"><label class="small row" style="gap:6px;white-space:nowrap"><input id="lfShared" type="checkbox" ${l?.kind === 'shared' ? 'checked' : ''}> Everyone</label></div>
+    <div class="row" style="gap:8px;margin-top:8px"><button class="btn sm primary" id="lfSave">${l ? 'Save' : 'Add line'}</button><button class="btn sm ghost" id="lfCancel">Cancel</button>${l ? `<button class="btn sm ghost" id="lfDel" style="color:var(--bad);margin-left:auto">Remove line</button>` : ''}</div>
+    <p class="small" id="lfErr" style="color:var(--bad)"></p></div>`;
 }
 
-const nameOf = (id) => V.people.find((p) => p.id === id)?.name || 'Someone';
-function drawOrders() {
-  const me = V.me.id, mine = V.orders.filter((o) => o.by === me), withMe = V.orders.filter((o) => o.by !== me && o.sharedWith.includes(me));
-  const line = (o, canRemove) => `<div class="oline"><div class="grow"><b>${esc(o.name)}${o.qty > 1 ? ` ×${o.qty}` : ''}</b><div class="tiny mute">${o.by === me ? (o.sharedWith.length ? `Shared with ${esc(andList(names(o.sharedWith)))}` : 'Just you') : `Added by ${esc(nameOf(o.by))}, shared by ${o.sharedWith.length + 1}`}</div></div><b class="num">${rs2(o.pricePaise)}</b>${canRemove ? `<button class="x" data-orm="${esc(o.id)}" aria-label="Remove ${esc(o.name)}">✕</button>` : ''}</div>`;
-  $('#oMine').innerHTML = mine.length || withMe.length
-    ? `${mine.map((o) => line(o, true)).join('')}${withMe.length ? `<p class="tiny faint" style="margin:10px 0 4px">Shared with you</p>${withMe.map((o) => line(o, V.me.isHost)).join('')}` : ''}`
-    : '<p class="small mute">Nothing added yet.</p>';
-  // chips for "shared with" (people can leave, so redraw each time)
-  oDraft.shared = oDraft.shared.filter((id) => V.people.some((p) => p.id === id));
-  $('#oShared').innerHTML = V.people.filter((p) => p.id !== me).map((p) => `<button class="chip ${oDraft.shared.includes(p.id) ? 'on' : ''}" data-sh="${esc(p.id)}" aria-pressed="${oDraft.shared.includes(p.id)}">${esc(p.name)}</button>`).join('');
-  for (const c of $$('[data-sh]')) c.onclick = () => { const i = oDraft.shared.indexOf(c.dataset.sh); i >= 0 ? oDraft.shared.splice(i, 1) : oDraft.shared.push(c.dataset.sh); drawOrders(); };
-  for (const b of $$('[data-orm]')) b.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/order-remove`, { id: b.dataset.orm }, SID); render(); });
-  const meP = V.people.find((p) => p.id === me);
-  $('#oDone').innerHTML = meP?.orderDone
-    ? `<p class="small" style="color:var(--ok)"><b>✓ You're done.</b> <button class="linkbtn" id="oUndo">I forgot something</button></p>`
-    : `<button class="btn block" id="oFin" style="height:46px">That's everything I had</button>`;
+function bindBill() {
+  const el = $('#bill');
+  const f = $('#scanFile');
+  if (f) f.onchange = guard(async () => {
+    const file = f.files?.[0];
+    if (!file) return;
+    const again = (V.lines || []).some((l) => l.claims.length);
+    if (again && !confirmTwice('rescan')) { toast('People have already tapped lines. Choose the photo again to start over.'); return; }
+    scanState = { busy: true, error: '' }; renderBill();
+    try { const image = await preparePhoto(file); V = await api('POST', `/sessions/${SID}/scan`, { image, replace: again }, SID); scanState = { busy: false, error: '' }; splitDraft.total = ''; }
+    catch (e) { scanState = { busy: false, error: e.message }; }
+    render();
+  });
+  if ($('#typeBill')) $('#typeBill').onclick = () => { lineEdit = 'new'; renderBill(); $('#lfName')?.focus(); };
+  if ($('#addLine')) $('#addLine').onclick = () => { lineEdit = 'new'; renderBill(); $('#lfName')?.focus(); };
+  if ($('#lfCancel')) $('#lfCancel').onclick = () => { lineEdit = null; renderBill(); };
+  if ($('#lfName')) $('#lfName').oninput = () => { const m = (V.menuForBill || []).find((x) => x.name.toLowerCase() === $('#lfName').value.trim().toLowerCase()); if (m && !$('#lfPrice').value) $('#lfPrice').value = m.price * (Number($('#lfQty').value) || 1); };
+  if ($('#lfSave')) $('#lfSave').onclick = guard(async () => {
+    const body = { name: $('#lfName').value, qty: Number($('#lfQty').value) || 1, price: Number($('#lfPrice').value), kind: $('#lfShared').checked ? 'shared' : 'item' };
+    if (lineEdit && lineEdit !== 'new') body.id = lineEdit;
+    try { V = await api('POST', `/sessions/${SID}/line`, body, SID); } catch (e) { $('#lfErr').textContent = e.message; return; }
+    lineEdit = lineEdit === 'new' ? 'new' : null; render(); if (lineEdit === 'new') $('#lfName')?.focus();
+  });
+  if ($('#lfDel')) $('#lfDel').onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/line-remove`, { id: lineEdit }, SID); lineEdit = null; render(); });
+  const claim = (body) => guard(async () => { V = await api('POST', `/sessions/${SID}/claim`, body, SID); render(); });
+  for (const b of $$('[data-claim]', el)) b.onclick = claim({ lineId: b.dataset.claim });
+  for (const b of $$('[data-every]', el)) b.onclick = claim({ lineId: b.dataset.every, op: 'everyone' });
+  for (const b of $$('[data-for]', el)) b.onclick = claim({ lineId: b.dataset.line, personId: b.dataset.for });
+  for (const b of $$('[data-clear]', el)) b.onclick = claim({ lineId: b.dataset.clear, op: 'clear' });
+  for (const b of $$('[data-assign]', el)) b.onclick = () => { openAssign = openAssign === b.dataset.assign ? null : b.dataset.assign; renderBill(); };
+  for (const b of $$('[data-edit]', el)) b.onclick = () => { lineEdit = b.dataset.edit; renderBill(); $('#lfName')?.focus(); };
   if ($('#oFin')) $('#oFin').onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/orders-done`, { done: true }, SID); render(); });
-  if ($('#oUndo')) $('#oUndo').onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/orders-done`, { done: false }, SID); render(); $('#oName').focus(); });
-
-  // the table's bill so far (everyone sees it)
-  const sub = V.orders.reduce((t, o) => t + o.pricePaise, 0);
-  const share = Object.fromEntries(V.people.map((p) => [p.id, 0]));
-  for (const o of V.orders) { const ids = [o.by, ...o.sharedWith].filter((id) => id in share); for (const id of ids) share[id] += o.pricePaise / ids.length; }
-  const waiting = V.people.filter((p) => !p.orderDone && !p.isHost);
-  const host = V.people.find((p) => p.isHost);
-  const tbl = $('#oTable');
-  const existingTotal = tbl.querySelector('#bTotal');
-  const focused = document.activeElement === existingTotal;
-  const peopleHtml = V.people.map((p) => `<div class="oline">${av(p, 's')}<div class="grow"><b>${esc(p.name)}</b><div class="tiny ${p.orderDone ? '' : 'mute'}" style="${p.orderDone ? 'color:var(--ok)' : ''}">${p.orderDone ? '✓ Done' : p.isHost ? 'Host' : 'Adding dishes…'}</div></div><span class="num small">${rs2(Math.round(share[p.id]))}</span></div>`).join('');
-  const head = `<div class="row between"><h2>The table's bill so far</h2><span class="pill ${waiting.length ? 'plain' : 'ok'}">${V.people.length - waiting.length}/${V.people.length} done</span></div><p class="small mute">${V.orders.length} dish${V.orders.length === 1 ? '' : 'es'}, ${rs2(sub)} before tax. Shared dishes are split between the people who shared them.</p><div style="margin-top:8px">${peopleHtml}</div>`;
-  if (!V.me.isHost) { tbl.innerHTML = head + `<p class="small mute" style="margin-top:12px">When everyone's done, ${esc(host?.name || 'the host')} enters the total from the restaurant's bill and splits it. Then you pay just your share through Swiggy.</p>`; return; }
-  if (focused) { tbl.querySelector('#bHead').innerHTML = head; drawSplitState(waiting, sub); return; } // don't wipe the total while it's being typed
-  tbl.innerHTML = `<div id="bHead">${head}</div>
-    <div class="splitbox"><label class="f" for="bTotal">Total on the restaurant's bill</label>
-    <input id="bTotal" type="number" inputmode="decimal" min="1" step="0.01" value="${esc(splitDraft.total)}" placeholder="${sub ? `about ${Math.round((sub / 100) * (1 + V.taxRate))} with tax` : 'e.g. 2573'}">
-    <div class="row between" style="margin-top:12px"><span class="small mute">Split by</span><div class="seg"><button data-sm="items" class="${splitDraft.mode === 'items' ? 'on' : ''}">What each had</button><button data-sm="equal" class="${splitDraft.mode === 'equal' ? 'on' : ''}">Equally</button></div></div>
-    <p class="small" id="bState" style="margin-top:10px"></p>
-    <button class="btn primary block" id="bSplit" style="height:50px">Split the bill</button><p class="small" id="bErr" style="color:var(--bad)"></p></div>`;
-  $('#bTotal').oninput = (e) => (splitDraft.total = e.target.value);
-  for (const b of $$('[data-sm]', tbl)) b.onclick = () => { splitDraft.mode = b.dataset.sm; drawOrders(); };
-  drawSplitState(waiting, sub);
-  $('#bSplit').onclick = guard(async () => {
+  if ($('#oUndo')) $('#oUndo').onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/orders-done`, { done: false }, SID); render(); });
+  if ($('#bTotal')) $('#bTotal').oninput = (e) => (splitDraft.total = e.target.value);
+  for (const b of $$('[data-sm]', el)) b.onclick = () => { splitDraft.mode = b.dataset.sm; renderBill(); };
+  if ($('#bSplit')) $('#bSplit').onclick = guard(async () => {
     const btn = $('#bSplit'), err = $('#bErr');
-    if (!(Number(splitDraft.total) > 0)) { err.textContent = 'Enter the total printed on the bill.'; $('#bTotal').focus(); return; }
-    const notDone = V.people.filter((p) => !p.orderDone && !p.isHost);
-    const force = splitDraft.mode === 'items' && notDone.length > 0;
-    if (force && btn.dataset.armed !== '1') { btn.dataset.armed = '1'; btn.textContent = 'Split anyway'; err.textContent = `${andList(notDone.map((p) => p.name))} ${notDone.length > 1 ? "haven't" : "hasn't"} finished. Their share will only include what's added so far.`; return; }
-    try { V = await api('POST', `/sessions/${SID}/bill`, { mode: splitDraft.mode, billTotal: splitDraft.total, force }, SID); }
+    const unclaimed = V.lines.filter((l) => !l.everyone && !l.claims.length);
+    const force = splitDraft.mode === 'items' && unclaimed.length > 0;
+    if (force && btn.dataset.armed !== '1') { btn.dataset.armed = '1'; btn.textContent = 'Split anyway'; err.textContent = `Nobody tapped ${andList(unclaimed.map((l) => l.name).slice(0, 3))}${unclaimed.length > 3 ? ' and more' : ''}. Splitting anyway shares ${unclaimed.length > 1 ? 'them' : 'it'} between everyone.`; return; }
+    const total = splitDraft.total || (V.scan?.printedTotalPaise ? V.scan.printedTotalPaise / 100 : '');
+    try { V = await api('POST', `/sessions/${SID}/bill`, { mode: splitDraft.mode, billTotal: total, force }, SID); }
     catch (e) { err.textContent = e.message; btn.dataset.armed = ''; btn.textContent = 'Split the bill'; return; }
     render(); $('#settle').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 }
-function drawSplitState(waiting, sub) {
-  const el = $('#bState');
-  if (!el) return;
-  el.innerHTML = splitDraft.mode === 'equal' ? `<span class="mute">Everyone pays the same share of the total.</span>`
-    : !V.orders.length ? '<span style="color:var(--warn)">Nobody has added a dish yet.</span>'
-    : waiting.length ? `<span style="color:var(--warn)">Waiting for ${esc(andList(waiting.map((p) => p.name)))} to finish.</span>`
-    : '<span style="color:var(--ok)">Everyone is done. Enter the total and split.</span>';
-}
+const armed = {};
+function confirmTwice(k) { if (armed[k] && Date.now() - armed[k] < 8000) { armed[k] = 0; return true; } armed[k] = Date.now(); return false; }
 
 function renderSettle() {
   const el = $('#settle');
