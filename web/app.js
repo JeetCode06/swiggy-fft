@@ -81,6 +81,22 @@ async function withStudent(fn, retry) {
   try { return await fn(); } catch (e) { if (e.status === 403 && /Verify/.test(e.message)) { store.set('student', ''); retry(); toast('Please verify your college email again.'); return null; } throw e; }
 }
 
+async function loadHistory(token) {
+  const el = $('#history');
+  if (!el) return;
+  if (!token) { el.innerHTML = ''; return; }
+  try {
+    const r = await fetch('/api/history', { headers: { 'x-student': token } });
+    if (!r.ok) { el.innerHTML = ''; return; }
+    const list = await r.json();
+    el.innerHTML = list.length ? `<h2 style="margin:28px 0 10px">Your past groups</h2>${list.map((h) => `<div class="panel past"><div class="row between"><b>${esc(h.title)}</b><span class="pill ${h.status === 'settled' ? 'ok' : 'plain'}">${h.status === 'settled' ? 'Paid' : 'Cancelled'}</span></div>
+      <p class="small mute" style="margin:4px 0 0">${esc(new Date(h.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}${h.venueName ? `, ${esc(h.venueName)}` : ''}. With ${esc(h.names.join(', '))}.</p>
+      ${h.status === 'settled' ? `<p class="small" style="margin:4px 0 0">${rs2(h.paidPaise)} paid through Swiggy${h.rewardPaise ? `, ${rs2(h.rewardPaise)} back as Dine Cash` : ''}${h.myDishes.length ? `. You had ${esc(h.myDishes.slice(0, 3).join(', '))}` : ''}.</p>` : ''}
+      <a class="btn ghost sm" href="/s/${esc(h.id)}" style="margin-top:6px;padding-left:0">Open summary</a></div>`).join('')}` : '';
+    if (location.hash === '#history' && list.length) el.scrollIntoView({ behavior: 'smooth' });
+  } catch { el.innerHTML = ''; }
+}
+
 function landing() {
   app.innerHTML = `
   <section class="hero">
@@ -94,6 +110,7 @@ function landing() {
         <button class="btn primary block" id="go" style="margin-top:14px;height:50px" disabled>Start a group</button>
       </div>
       <p class="tiny faint" style="margin-top:12px">${config.mode === 'live' ? 'Live mode: real Swiggy Dineout restaurants near NIT Calicut.' : 'Demo mode: six made-up restaurants with full menus.'} Student verification and payments are simulated in this prototype.</p>
+      <div id="history" style="max-width:460px"></div>
     </div>
     <div class="demo" aria-hidden="true">
       <div class="stack-card">
@@ -107,7 +124,7 @@ function landing() {
     </div>
   </section>`;
   let token = null;
-  verifyBlock($('#verify'), (t) => { token = t; $('#go').disabled = !t; });
+  verifyBlock($('#verify'), (t) => { token = t; $('#go').disabled = !t; loadHistory(t); });
   $('#go').onclick = guard(() => withStudent(async () => {
     const r = await api('POST', '/sessions', { hostName: $('#hn').value, title: $('#ht').value, studentToken: token });
     store.set('tok:' + r.sessionId, r.me.token);
@@ -129,8 +146,22 @@ async function session(sid) {
   if (!V.me) { store.set('tok:' + sid, ''); return joinScreen(); }
   buildShell();
   render();
+  // Live updates: server-sent events, plus a light poll in case a proxy or a sleeping phone drops them.
+  let last = Date.now(), busy = false;
+  const refresh = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const next = await api('GET', `/sessions/${sid}`, null, sid);
+      last = Date.now();
+      if (JSON.stringify(next) !== JSON.stringify(V)) { V = next; render(); } // no flicker when nothing changed
+    } catch { /* next try */ } finally { busy = false; }
+  };
   const es = new EventSource(`/api/sessions/${sid}/events`);
-  es.onmessage = async () => { V = await api('GET', `/sessions/${sid}`, null, sid); render(); };
+  es.onmessage = refresh;
+  es.onopen = refresh; // catch up on anything missed while reconnecting
+  setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - last > 4000) refresh(); }, 2000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
 }
 
 async function joinScreen() {
@@ -156,20 +187,33 @@ function buildShell() {
     <div class="titlebar"><div><div id="steps"></div><h1 id="title"></h1></div><div id="titleSide"></div></div>
     <div class="layout">
       <aside class="rail"><div id="share" class="panel"></div><div id="members" class="panel"></div><div id="prefs" class="panel"></div></aside>
-      <section class="flow"><div id="swbox"></div><div id="results" class="stack" style="gap:16px"></div><div id="book"></div><div id="bill"></div><div id="settle" class="stack" style="gap:16px"></div></section>
+      <section class="flow"><div id="ended"></div><div id="swbox"></div><div id="results" class="stack" style="gap:16px"></div><div id="book"></div><div id="bill"></div><div id="settle" class="stack" style="gap:16px"></div></section>
     </div>
     <div class="dock" id="dock"></div>`;
 }
 
 function render() {
+  const open = new Set($$('details[data-k][open]').map((d) => d.dataset.k));
+  renderInner();
+  for (const d of $$('details[data-k]')) if (open.has(d.dataset.k)) d.open = true;
+}
+
+function renderInner() {
   $('#title').textContent = V.title;
+  renderEnded();
   renderSteps();
   renderShare();
   renderMembers();
   if (!$('#prefs').dataset.mounted) mountPrefs();
+  const lt = $('#lastTime'), past = (V.crew?.mine?.dishes || []).filter((d) => !draft.wants.some((w) => w.toLowerCase() === d.toLowerCase()));
+  if (lt) {
+    lt.innerHTML = past.length ? `<p class="tiny faint" style="margin:10px 0 6px">From your last ${V.crew.mine.visits > 1 ? `${V.crew.mine.visits} dinners` : 'dinner'}:</p><div class="chips">${past.map((d) => `<button class="chip" data-past="${esc(d)}">+ ${esc(d)}</button>`).join('')}</div>` : '';
+    for (const b of $$('[data-past]', lt)) b.onclick = () => { draft.wants.push(b.dataset.past); $('#ask').value = ''; dirty = true; $('#saveNote').textContent = 'Unsaved changes'; $('#ask').dispatchEvent(new Event('sync')); render(); };
+  }
   const dl = $('#dishes'), names = dishList();
   if (dl && dl.dataset.n !== String(names.length)) { dl.dataset.n = String(names.length); dl.innerHTML = names.map((d) => `<option value="${esc(d)}">`).join(''); }
-  $('#prefs').style.display = V.stage === 'gather' ? '' : 'none';
+  $('#prefs').style.display = V.stage === 'gather' && !V.archived ? '' : 'none';
+  $('.rail').style.display = V.archived ? 'none' : '';
   $('.layout').classList.toggle('flowfirst', V.stage !== 'gather');
   renderSwitch();
   renderResults();
@@ -177,6 +221,15 @@ function render() {
   renderBill();
   renderSettle();
   renderDock();
+}
+
+function renderEnded() {
+  const el = $('#ended');
+  if (!V.archived) { el.innerHTML = ''; return; }
+  const cancelled = V.endedAs === 'cancelled';
+  el.innerHTML = `<div class="panel ended"><h2>${cancelled ? 'This plan was cancelled' : 'All done. This group is in your history.'}</h2>
+    <p class="mute small" style="margin-top:6px">${cancelled ? `${esc(V.title)} won't go ahead.${V.booking?.mode === 'live' ? ' If a real table was booked, cancel it in the Swiggy app.' : ''}` : `Everyone paid their share and the restaurant was paid once through Swiggy. What you ate is remembered, so next time's picks start from it.`}</p>
+    <div class="row" style="margin-top:14px"><a class="btn primary" href="/">Start a new group</a><a class="btn" href="/#history">See past groups</a></div></div>`;
 }
 
 function renderSteps() {
@@ -199,12 +252,27 @@ function renderShare() {
   if ($('#sh')) $('#sh').onclick = () => navigator.share({ title: V.title, url: link }).catch(() => {});
 }
 
+function bindExit() {
+  const b = $('#exitBtn');
+  if (!b) return;
+  b.onclick = guard(async () => {
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = V.me.isHost ? 'Tap again to cancel the plan' : 'Tap again to leave'; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = V.me.isHost ? 'Cancel plan' : "I can't make it"; } }, 4000); return; }
+    if (V.me.isHost) { V = await api('POST', `/sessions/${SID}/cancel`, {}, SID); render(); return; }
+    await api('POST', `/sessions/${SID}/leave`, {}, SID);
+    store.set('tok:' + SID, '');
+    app.innerHTML = `<div class="panel empty"><div class="ill">👋</div><h2>You left ${esc(V.title)}</h2><p class="mute">The group has been told. Plans change.</p><a class="btn primary" href="/" style="margin-top:12px">Start a new group</a></div>`;
+  });
+}
+
 function renderMembers() {
   const ready = (p) => p.budget && p.diet;
   const verified = V.people.filter((p) => p.verified).length;
   $('#members').innerHTML = `<div class="row between"><h2>Who's coming</h2><span class="pill ${V.readyCount === V.people.length ? 'ok' : 'plain'}">${V.readyCount}/${V.people.length} ready</span></div>
     <p class="tiny" style="color:var(--ok);margin-top:4px">${verified} of ${V.people.length} verified students${V.captured?.institutions?.length ? `, ${esc(V.captured.institutions.join(', '))}` : ''}</p><div style="margin-top:4px">` +
-    V.people.map((p) => `<div class="person">${av(p)}<div class="grow"><div class="nm">${esc(p.name)} ${p.id === V.me.id ? '<span class="faint small">(you)</span>' : ''}</div><div class="tiny faint">${p.verified ? '<span style="color:var(--ok)">✓ Student</span>' : 'Not verified'}${p.isHost ? ', host' : ''}</div></div>${ready(p) ? `${markFor(p.diet)}<span class="pill ok">Ready</span>` : '<span class="tiny faint row" style="gap:6px">Choosing <span class="dots"><i></i><i></i><i></i></span></span>'}</div>`).join('') + '</div>';
+    (V.notice && Date.now() - V.notice.at < 15 * 60e3 ? `<p class="small" style="color:var(--warn);margin:6px 0">${esc(V.notice.text)}</p>` : '') +
+    V.people.map((p) => `<div class="person">${av(p)}<div class="grow"><div class="nm">${esc(p.name)} ${p.id === V.me.id ? '<span class="faint small">(you)</span>' : ''}</div><div class="tiny faint">${p.verified ? '<span style="color:var(--ok)">✓ Student</span>' : 'Not verified'}${p.isHost ? ', host' : ''}</div></div>${ready(p) ? `${markFor(p.diet)}<span class="pill ok">Ready</span>` : '<span class="tiny faint row" style="gap:6px">Choosing <span class="dots"><i></i><i></i><i></i></span></span>'}</div>`).join('') + '</div>' +
+    (!V.bill && !V.archived ? `<button class="btn ghost sm" id="exitBtn" style="margin-top:10px;color:var(--bad)">${V.me.isHost ? 'Cancel plan' : "I can't make it"}</button>${V.booking && !V.me.isHost ? '' : ''}` : '');
+  bindExit();
 }
 
 // ---------------- my choices ----------------
@@ -248,6 +316,7 @@ function mountPrefs() {
     <datalist id="dishes"></datalist>
     <p class="tiny" id="askNote" aria-live="polite" style="min-height:1em"></p>
     <div class="chips" id="wants"></div>
+    <div id="lastTime"></div>
     <label class="f" for="bud">Most you'll spend, including tax <span class="faint">(only the app sees this)</span></label>
     <div class="budget"><b id="budv"></b><span class="faint">per person</span></div>
     <input id="bud" type="range" min="${BUDGET_MIN}" max="${BUDGET_MAX}" step="10" aria-describedby="budv">
@@ -301,6 +370,7 @@ function mountPrefs() {
     finally { busy = false; $('#askBtn').disabled = false; }
   };
   $('#askBtn').onclick = ask;
+  $('#ask').addEventListener('sync', sync); // lets "from last time" chips redraw the list
   $('#ask').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); ask(); } };
   $('#save').onclick = saveChoices;
   sync();
@@ -319,6 +389,7 @@ const saveChoices = guard(async () => {
 // ---------------- results ----------------
 function renderSwitch() {
   const sw = V.switch, el = $('#swbox');
+  if (V.archived) { el.innerHTML = ''; return; }
   if (!sw || V.stage !== 'gather') { el.innerHTML = ''; el.dataset.at = ''; return; }
   if (el.dataset.at === String(sw.at)) return; // keep the animation from replaying on every update
   el.dataset.at = String(sw.at);
@@ -347,16 +418,30 @@ function venueCard(r, rank) {
     <div class="body"><div class="plate" aria-label="How happy each person is">${r.perPerson.map((pp) => `<div class="who" title="${esc(pp.name)}: ${pp.satisfied.length} of ${pp.satisfied.length + pp.missed.length} wishes met">${av({ id: pp.personId, name: pp.name }, '', ringFor(pp.sat))}<span class="lbl">${esc(pp.name)}</span></div>`).join('')}</div>
       <div class="avail" data-avail="${esc(v.id)}">${availHtml(v.id)}</div>
       <ul class="why">${r.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
-      <details style="margin-top:12px"><summary>What each person could order</summary><div class="orders">
-      ${r.perPerson.map((pp) => `<div class="order">${av({ id: pp.personId, name: pp.name }, 's')}<div class="items"><b>${esc(pp.name)}</b>${pp.meal.items.map((i) => `<div>${mark(i.diet)}${esc(i.name)}</div>`).join('')}<div class="prefs">${pp.satisfied.map((p) => `<span class="pill ok">${esc(p.label)}</span>`).join('')}${pp.missed.map((p) => `<span class="pill warn">No ${esc(p.label)}</span>`).join('')}${pp.dietUnverified ? '<span class="pill warn">Diet not verified</span>' : ''}</div></div><div class="cost">${rs(pp.cost)}<span>of ${rs(pp.budget)}</span></div></div>`).join('')}
+      <details data-k="o-${esc(v.id)}" style="margin-top:12px"><summary>What each person could order</summary><div class="orders">
+      ${r.perPerson.map((pp) => `<div class="order">${av({ id: pp.personId, name: pp.name }, 's')}<div class="items"><b>${esc(pp.name)}</b>${pp.meal.items.map((i) => `<div>${mark(i.diet)}${esc(i.name)}</div>`).join('')}<div class="prefs">${pp.satisfied.map((p) => `<span class="pill ok">${esc(p.label)}</span>`).join('')}${pp.missed.map((p) => `<span class="pill warn">${esc(p.note || `No ${p.label}`)}</span>`).join('')}${(pp.unknown || []).length ? `<span class="pill plain" title="No menu online for this restaurant">Can't check: ${esc(pp.unknown.map((p) => p.label).join(', '))}</span>` : ''}${pp.dietUnverified ? '<span class="pill plain" title="No menu online, so the diet can\'t be confirmed">Ask about veg options</span>' : ''}</div></div><div class="cost">${rs(pp.cost)}<span>of ${rs(pp.budget)}</span></div></div>`).join('')}
       </div>${v.source === 'live' && v.menuSource === 'structured' ? '<p class="tiny faint" style="margin-top:8px">Dish prices come from this restaurant\'s Swiggy delivery menu. Dine-in prices can differ. Egg dishes count as non-veg, and Jain can\'t be checked.</p>' : ''}</details></div>
     ${offer}
-    ${V.me.isHost && V.stage === 'gather' ? `<div class="foot"><span class="small mute">${r.compromises.length ? `${r.compromises.length} small compromise${r.compromises.length > 1 ? 's' : ''}` : 'No compromises'}</span><button class="btn sm ${isSel ? '' : 'primary'}" data-select="${esc(v.id)}" ${isSel ? 'disabled' : ''}>${isSel ? 'Picked' : 'Pick this place'}</button></div>` : ''}
+    ${V.stage === 'gather' ? voteFoot(r, isSel) : ''}
   </article>`;
+}
+
+function voteFoot(r, isSel) {
+  const v = r.venue, votes = V.votes[v.id] || { likes: [], nos: [] };
+  const iLike = votes.likes.includes(V.me.id);
+  const likers = votes.likes.map((id) => V.people.find((p) => p.id === id)?.name).filter(Boolean);
+  const been = (V.crew?.together || []).find((t) => t.venueId === v.id);
+  return `<div class="foot votes">
+    <div class="grow small">${likers.length ? `<b>${likers.length === 1 ? esc(likers[0]) + ' likes' : esc(likers.slice(0, -1).join(', ')) + ' and ' + esc(likers.at(-1)) + ' like'} this</b>` : `<span class="mute">${r.compromises.length ? `${r.compromises.length} small compromise${r.compromises.length > 1 ? 's' : ''}` : 'No compromises'}</span>`}${been ? `<div class="tiny" style="color:var(--orange-ink)">Your crew ate here on ${esc(new Date(been.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}</div>` : ''}</div>
+    <button class="btn sm ${iLike ? 'on-like' : ''}" data-vote="${esc(v.id)}" data-val="${iLike ? 'clear' : 'like'}" aria-pressed="${iLike}">${iLike ? '♥ Liked' : '♡ Like'}${votes.likes.length ? ` ${votes.likes.length}` : ''}</button>
+    <button class="btn sm ghost" data-vote="${esc(v.id)}" data-val="no">Not for me</button>
+    ${V.me.isHost ? `<button class="btn sm ${isSel ? '' : 'primary'}" data-select="${esc(v.id)}" ${isSel ? 'disabled' : ''}>${isSel ? 'Picked' : 'Pick'}</button>` : ''}
+  </div>`;
 }
 
 function renderResults() {
   const el = $('#results');
+  if (V.archived) { el.innerHTML = ''; return; }
   if (V.stage !== 'gather') { el.innerHTML = ''; return; }
   const { ranked, rejected } = V.solution;
   if (V.readyCount === 0) {
@@ -370,14 +455,17 @@ function renderResults() {
     : ls.state === 'error' ? `<div class="switch bad"><h3>Couldn't load real restaurants.</h3><p class="small">${esc(ls.message)} Showing demo restaurants instead.</p></div>`
     : `<p class="tiny faint">${ls.total} real Dineout restaurants ${esc(ls.where || '')}. ${ls.real} with real menus${ls.noAddress ? ' (add a delivery address in the Swiggy app to get menus)' : ''}; the rest use spend estimated from cost for two.${ls.skipped ? ` Skipped ${ls.skipped} listing${ls.skipped > 1 ? 's' : ''} with no menu or price.` : ''}${V.liveAddress ? ` Menus are the ones Swiggy shows for your saved address "${esc(V.liveAddress.label)}" (only you see this).` : ''}</p>`;
   if (ls && ['searching', 'menus'].includes(ls.state) && !ranked.length && !rejected.length) { el.innerHTML = liveBanner; return; }
-  let html = liveBanner + `<div class="row between" style="align-items:flex-end"><div><h2>${ranked.length ? `${ranked.length} place${ranked.length > 1 ? 's' : ''} work for everyone` : 'Nothing works for everyone yet'}</h2><p class="small mute">${V.readyCount < V.people.length ? `Based on ${V.readyCount} of ${V.people.length}. Waiting for the rest.` : 'Everyone has chosen. Ranked by how well each place fits the whole group.'}</p></div></div>`;
+  const crew = (V.crew?.together || [])[0];
+  const crewCard = crew ? `<div class="switch compact ok"><h3>You've eaten together before</h3><p class="small">${esc(crew.names.join(', '))} went to ${esc(crew.venueName || 'a restaurant')} on ${esc(new Date(crew.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}${crew.dishes.length ? ` and had ${esc(crew.dishes.slice(0, 3).join(', '))}` : ''}. Places you've been are marked below.</p></div>` : '';
+  let html = liveBanner + crewCard + `<div class="row between" style="align-items:flex-end"><div><h2>${ranked.length ? `${ranked.length} place${ranked.length > 1 ? 's' : ''} work for everyone` : 'Nothing works for everyone yet'}</h2><p class="small mute">${V.readyCount < V.people.length ? `Based on ${V.readyCount} of ${V.people.length}. Waiting for the rest.` : 'Everyone has chosen. Ranked by how well each place fits the whole group.'}</p></div></div>`;
   html += ranked.length ? ranked.map(venueCard).join('') : '<div class="switch bad"><h3>No place meets every budget and diet.</h3><p class="small">See what\'s blocking each place below. Usually one budget is a little too tight.</p></div>';
   if (rejected.length) {
-    html += `<details class="out"><summary>${rejected.length} place${rejected.length > 1 ? 's' : ''} ruled out, and why</summary><div style="margin-top:8px">${rejected.map((r) => `<div class="v"><b>${esc(r.venue.name)}</b>${r.blockers.map((b) => `<div class="small mute">${esc(b.name)}: ${esc(b.reason)}</div>`).join('')}</div>`).join('')}</div></details>`;
+    html += `<details class="out" data-k="out"><summary>${rejected.length} place${rejected.length > 1 ? 's' : ''} ruled out, and why</summary><div style="margin-top:8px">${rejected.map((r) => `<div class="v"><b>${esc(r.venue.name)}</b>${r.blockers.map((b) => `<div class="small mute">${esc(b.name)}: ${esc(b.reason)}${b.personId === V.me.id && /rather not/.test(b.reason) ? ` <button class="btn ghost sm" data-vote="${esc(r.venue.id)}" data-val="clear">Undo</button>` : ''}</div>`).join('')}</div>`).join('')}</div></details>`;
   }
   if (config.mode === 'live' && V.me.isHost) html += `<div class="panel"><h3>Search other real restaurants</h3><div class="row" style="margin-top:10px;flex-wrap:nowrap"><input id="lq" type="text" placeholder="biryani, cafe, rooftop" maxlength="60"><button id="lsearch" class="btn">Search</button></div><p class="tiny faint">Replaces the list with Dineout results for your search. Menus are borrowed from each restaurant's Swiggy delivery listing when one exists.</p></div>`;
   el.innerHTML = html;
   for (const b of $$('[data-select]', el)) b.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/select`, { venueId: b.dataset.select }, SID); render(); $('#book')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  for (const b of $$('[data-vote]', el)) b.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/vote`, { venueId: b.dataset.vote, value: b.dataset.val }, SID); render(); });
   loadAvailability(ranked.slice(0, 3).map((r) => r.venue.id));
   if ($('#lsearch')) $('#lsearch').onclick = guard(async () => { await api('POST', `/sessions/${SID}/live-venues`, { query: $('#lq').value }, SID); toast('Searching Dineout. Results appear as menus load.'); });
 }
@@ -416,6 +504,7 @@ const bookTable = guard(async () => { V = await api('POST', `/sessions/${SID}/bo
 
 function renderBook() {
   const el = $('#book');
+  if (V.archived && V.endedAs === 'cancelled') { el.innerHTML = ''; return; }
   if (V.stage === 'gather') {
     if (!V.me.isHost || !V.selected || !V.selected.feasible) { el.innerHTML = ''; return; }
     const v = V.selected.venue;
@@ -490,7 +579,7 @@ function drawBill() {
     <p class="small mute">${d.mode === 'items' ? 'Filled in from your plan. Tap everyone who shared a dish. This only sets who pays what share of the bill above.' : 'Everyone pays the same share.'}</p>
     ${d.mode === 'items' ? d.items.map((it, k) => `<div class="item" data-k="${k}"><div class="row"><input type="text" data-f="name" placeholder="Dish" value="${esc(it.name)}" maxlength="60" aria-label="Dish name"><input type="number" inputmode="decimal" class="price" data-f="price" placeholder="₹" min="0" step="0.01" value="${esc(it.price)}" aria-label="Menu price"><button class="x" data-rm="${k}" aria-label="Remove ${esc(it.name || 'dish')}">✕</button></div>
       <div class="chips">${ppl.map((p) => { const on = it.consumers.includes(p.id); return `<button class="chip ${on ? 'on' : ''}" data-c="${esc(p.id)}" aria-pressed="${on}">${esc(p.name)}${on && d.wOpen[k] ? ` <input class="w" type="number" data-w="${esc(p.id)}" value="${it.w[p.id] || 1}" min="0.5" step="0.5" aria-label="${esc(p.name)}'s share">` : ''}</button>`; }).join('')}${it.consumers.length > 1 ? `<button class="btn ghost sm" data-wt="${k}">${d.wOpen[k] ? 'Equal shares' : 'Uneven shares'}</button>` : ''}</div></div>`).join('') + '<button class="btn sm" id="addI" style="margin-top:12px">Add a dish</button>' : ''}
-    <details style="margin-top:16px"><summary>Adjust someone's share by hand</summary><p class="tiny faint">Amounts must add up to ₹0, e.g. +50 for one person and −50 for another.</p>${ppl.map((p) => `<div class="row" style="margin-top:8px;flex-wrap:nowrap">${av(p, 's')}<span class="grow">${esc(p.name)}</span><input type="number" data-a="${esc(p.id)}" style="width:120px" step="0.01" value="${esc(d.adj[p.id] || '')}" placeholder="± ₹"></div>`).join('')}</details>
+    <details data-k="adj" style="margin-top:16px"><summary>Adjust someone's share by hand</summary><p class="tiny faint">Amounts must add up to ₹0, e.g. +50 for one person and −50 for another.</p>${ppl.map((p) => `<div class="row" style="margin-top:8px;flex-wrap:nowrap">${av(p, 's')}<span class="grow">${esc(p.name)}</span><input type="number" data-a="${esc(p.id)}" style="width:120px" step="0.01" value="${esc(d.adj[p.id] || '')}" placeholder="± ₹"></div>`).join('')}</details>
     <button class="btn primary block" id="calc" style="margin-top:18px;height:50px">Get everyone's share</button><p class="small" id="billErr" style="color:var(--bad)"></p></div>`;
   for (const b of $$('[data-mode]', el)) b.onclick = () => { d.mode = b.dataset.mode; drawBill(); };
   for (const row of $$('.item', el)) {
@@ -545,7 +634,7 @@ function renderSettle() {
     <div class="panel"><div class="row between"><h2>Everyone's share</h2><span class="pill ${paid === total ? 'ok' : 'plain'}">${paid}/${total} paid</span></div>
       <p class="small mute">${V.settlement ? 'Everyone paid their own share. Nobody fronted the bill.' : 'Swiggy pays the restaurant as soon as everyone has paid their share.'}</p>
       <table class="tbl" style="margin-top:8px"><thead><tr><th>Person</th><th class="n hide-s">Share of bill</th><th class="n hide-s">Offer</th><th class="n">Pays</th><th class="n"></th></tr></thead><tbody>
-      ${st.perPerson.map((p) => `<tr><td><div class="row" style="flex-wrap:nowrap">${av({ id: p.id, name: name(p.id) }, 's')}<div><b>${esc(name(p.id))}</b>${p.lines.length ? `<details><summary class="tiny">${p.lines.length} dish${p.lines.length > 1 ? 'es' : ''}</summary><div class="tiny mute">${p.lines.map((l) => `<div>${esc(l.name)}${l.sharedWith ? ` <span class="faint">(shared by ${l.sharedWith + 1})</span>` : ''}</div>`).join('')}</div></details>` : ''}</div></div></td><td class="n hide-s">${rs2(p.totalPaise)}</td><td class="n hide-s" style="color:var(--ok)">${p.discountPaise ? '−' + rs2(p.discountPaise) : ''}</td><td class="n"><b class="num" style="font-size:17px">${rs2(p.payPaise)}</b></td><td class="n"><div class="act">${V.payments[p.id]?.status === 'paid' ? '<span class="pill ok">Paid</span>' : '<span class="pill warn">Due</span>'}</div></td></tr>`).join('')}
+      ${st.perPerson.map((p) => `<tr><td><div class="row" style="flex-wrap:nowrap">${av({ id: p.id, name: name(p.id) }, 's')}<div><b>${esc(name(p.id))}</b>${p.lines.length ? `<details data-k="l-${esc(p.id)}"><summary class="tiny">${p.lines.length} dish${p.lines.length > 1 ? 'es' : ''}</summary><div class="tiny mute">${p.lines.map((l) => `<div>${esc(l.name)}${l.sharedWith ? ` <span class="faint">(shared by ${l.sharedWith + 1})</span>` : ''}</div>`).join('')}</div></details>` : ''}</div></div></td><td class="n hide-s">${rs2(p.totalPaise)}</td><td class="n hide-s" style="color:var(--ok)">${p.discountPaise ? '−' + rs2(p.discountPaise) : ''}</td><td class="n"><b class="num" style="font-size:17px">${rs2(p.payPaise)}</b></td><td class="n"><div class="act">${V.payments[p.id]?.status === 'paid' ? '<span class="pill ok">Paid</span>' : '<span class="pill warn">Due</span>'}</div></td></tr>`).join('')}
       </tbody><tfoot><tr><td>Total</td><td class="n hide-s">${rs2(st.billTotalPaise)}</td><td class="n hide-s">${st.discountPaise ? '−' + rs2(st.discountPaise) : ''}</td><td class="n">${rs2(st.payTotalPaise)}</td><td class="n"><span class="pill ${st.payTotalPaise === st.billToPayPaise ? 'ok' : 'bad'}">${st.payTotalPaise === st.billToPayPaise ? 'Adds up' : 'Mismatch'}</span></td></tr></tfoot></table></div>
     ${renderRewards()}
     ${V.me.isHost ? renderCaptured() : ''}`;
@@ -565,7 +654,7 @@ function renderRewards() {
 /** Host-only: what this one dinner brought Swiggy. Useful in the demo for the business case. */
 function renderCaptured() {
   const c = V.captured;
-  return `<details class="panel"><summary>What this table brought Swiggy</summary>
+  return `<details class="panel" data-k="cap"><summary>What this table brought Swiggy</summary>
     <div class="captured">
       <div><b class="num">${c.verifiedStudents}</b><span>verified student users</span></div>
       <div><b class="num">${c.booked ? 1 : 0}</b><span>Dineout booking</span></div>
@@ -579,6 +668,7 @@ function renderCaptured() {
 function renderDock() {
   const el = $('#dock');
   if (!el) return;
+  if (V.archived) { el.style.display = 'none'; return; }
   if (V.stage === 'gather' && dirty) {
     el.innerHTML = `<div class="grow"><b>${rs(draft.budget)}</b> <span class="small mute">${draft.diet ? esc(DIET_LABEL[draft.diet]) : 'Pick what you eat'}</span></div><button class="btn primary" id="dockSave">Save my choices</button>`;
     $('#dockSave').onclick = saveChoices;

@@ -5,12 +5,12 @@
 // prototype runs the same shape locally: college email -> one-time code -> verified. The code isn't
 // emailed in the demo; it's returned to the screen and labelled as a demo code.
 import crypto from 'node:crypto';
+import { putStudent, getStudent } from './store.js';
 
 const DOMAINS = (process.env.STUDENT_DOMAINS || 'nitc.ac.in,ac.in,edu,edu.in').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
 const NAMES = { 'nitc.ac.in': 'NIT Calicut', 'iitm.ac.in': 'IIT Madras', 'iiitk.ac.in': 'IIIT Kottayam', 'cusat.ac.in': 'CUSAT' };
 const CODE_TTL = 10 * 60e3;
 const challenges = new Map(); // id -> { emailHash, domain, code, exp, tries }
-const tokens = new Map(); // studentToken -> { emailHash, domain, institution, masked, at }
 
 const hash = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 24);
 const mask = (email) => { const [u, d] = email.split('@'); return `${u.slice(0, 2)}${'•'.repeat(Math.max(1, u.length - 2))}@${d}`; };
@@ -49,11 +49,11 @@ export function confirmVerification(challengeId, code) {
   if (String(code || '').trim() !== c.code) fail('That code is not right. Check it and try again.');
   challenges.delete(challengeId);
   const studentToken = crypto.randomBytes(18).toString('base64url');
-  tokens.set(studentToken, { emailHash: c.emailHash, domain: c.domain, institution: institutionFor(c.domain), masked: c.masked, at: Date.now() });
+  putStudent(studentToken, { emailHash: c.emailHash, domain: c.domain, institution: institutionFor(c.domain), masked: c.masked, at: Date.now() });
   return { studentToken, institution: institutionFor(c.domain), masked: c.masked };
 }
 
-/** The verified student behind a token, or null. Tokens live for the server's lifetime (demo). */
+/** The verified student behind a token, or null. Kept in data/sessions.json (git-ignored). */
 export function studentFor(token) {
-  return tokens.get(String(token || '')) || null;
+  return getStudent(String(token || ''));
 }

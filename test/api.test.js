@@ -113,3 +113,37 @@ test('validation: budget range, unknown diet, unknown session, no token', async 
   assert.equal((await call('GET', '/api/sessions/deadbeef')).status, 404);
   assert.equal((await call('PUT', `/api/sessions/${sid}/me`, { budget: 300 })).status, 401);
 });
+
+test('votes, last-minute opt-out, cancel, and history', async () => {
+  const tH = await student(), tA = await student(), tB = await student();
+  const c = await call('POST', '/api/sessions', { hostName: 'Host', title: 'Votes', studentToken: tH });
+  const sid = c.j.sessionId, H = c.j.me;
+  const A = (await call('POST', `/api/sessions/${sid}/join`, { name: 'Asha', studentToken: tA })).j.me;
+  const Bm = (await call('POST', `/api/sessions/${sid}/join`, { name: 'Bilal', studentToken: tB })).j.me;
+  for (const [m, d] of [[H, 'nonveg'], [A, 'veg'], [Bm, 'nonveg']]) await call('PUT', `/api/sessions/${sid}/me`, { budget: 400, diet: d }, m.token);
+  let v = (await call('GET', `/api/sessions/${sid}`, null, H.token)).j;
+  const second = v.solution.ranked[1].venue.id, first = v.solution.ranked[0].venue.id;
+  // a "not for me" removes a place, with who said it
+  v = (await call('POST', `/api/sessions/${sid}/vote`, { venueId: first, value: 'no' }, A.token)).j;
+  assert.ok(!v.solution.ranked.some((r) => r.venue.id === first));
+  assert.match(v.solution.rejected.find((r) => r.venue.id === first).blockers[0].reason, /rather not/);
+  // likes lift a place
+  await call('POST', `/api/sessions/${sid}/vote`, { venueId: second, value: 'like' }, H.token);
+  v = (await call('POST', `/api/sessions/${sid}/vote`, { venueId: second, value: 'like' }, Bm.token)).j;
+  assert.equal(v.solution.ranked[0].venue.id, second);
+  assert.equal(v.votes[second].likes.length, 2);
+  // opt out
+  assert.equal((await call('POST', `/api/sessions/${sid}/leave`, {}, H.token)).status, 409, 'host cancels instead');
+  assert.equal((await call('POST', `/api/sessions/${sid}/leave`, {}, Bm.token)).status, 200);
+  v = (await call('GET', `/api/sessions/${sid}`, null, H.token)).j;
+  assert.equal(v.people.length, 2);
+  assert.match(v.notice.text, /Bilal can't make it/);
+  // cancel archives the group
+  assert.equal((await call('POST', `/api/sessions/${sid}/cancel`, {}, A.token)).status, 403);
+  v = (await call('POST', `/api/sessions/${sid}/cancel`, {}, H.token)).j;
+  assert.equal(v.archived, true);
+  assert.equal(v.endedAs, 'cancelled');
+  assert.equal((await call('PUT', `/api/sessions/${sid}/me`, { budget: 300 }, A.token)).status, 409);
+  const hist = await fetch(B + '/api/history', { headers: { 'x-student': tA } }).then((r) => r.json());
+  assert.ok(hist.some((h) => h.id === sid && h.status === 'cancelled'));
+});

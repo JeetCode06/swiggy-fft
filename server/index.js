@@ -11,7 +11,7 @@ import { toPaise, TAX_RATE, DIETS, CUISINES, CRAVINGS } from '../src/shared/mode
 import { parsePrefs, aiEnabled } from './ai.js';
 import { startVerification, confirmVerification, studentFor } from './verify.js';
 import { computeSettlement, parseDineoutOffer, demoBillToPay } from '../src/shared/settle.js';
-import { getSession, putSession, rid, token } from './store.js';
+import { getSession, putSession, rid, token, addHistory, historyFor, allHistory } from './store.js';
 
 const ROOT = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 3000);
@@ -61,7 +61,8 @@ async function loadLive(s, query) {
       for (const v of found.venues) if (!seen.has(v.id)) seen.set(v.id, v);
       if (seen.size >= LIVE_SCAN) break;
     }
-    const candidates = [...seen.values()].sort((a, b) => (b.costForTwo ? 1 : 0) - (a.costForTwo ? 1 : 0)).slice(0, LIVE_SCAN);
+    const known = (v) => (menuCache[`v2:${v.id}`]?.status === 'real' ? 2 : 0) + (v.costForTwo ? 1 : 0);
+    const candidates = [...seen.values()].sort((a, b) => known(b) - known(a)).slice(0, LIVE_SCAN);
     if (!candidates.length) throw new Error(`Dineout found no restaurants for "${queries.join(', ')}" near campus or in the city.`);
     s.liveWhere = where?.location || null; // slots and bookings must use the same location
     const address = await live.addressInfo().catch(() => null);
@@ -79,10 +80,12 @@ async function loadLive(s, query) {
           if (d) Object.assign(v, { costForTwo: v.costForTwo || d.costForTwo, estimatedPerHead: v.estimatedPerHead || d.estimatedPerHead, cuisines: v.cuisines.length ? v.cuisines : d.cuisines, rating: v.rating || d.rating, amenities: d.amenities, parking: (d.amenities || []).length ? d.amenities.some((a) => /parking/i.test(a)) : null });
         } catch { /* details are a bonus */ }
       }
-      const hit = menuCache[v.id];
-      let r = hit && Date.now() - hit.at < 12 * 3600e3 ? hit : null;
+      // Real menus are kept 12 h; "no match" only 2 h (it may have been a bad address or a busy API).
+      const ck = `v2:${v.id}`;
+      const hit = menuCache[ck];
+      let r = hit && hit.addressId === addressId && Date.now() - hit.at < (hit.status === 'real' ? 12 : 2) * 3600e3 ? hit : null;
       if (!r) {
-        try { r = { ...(await realMenuFor(live, v, addressId)), at: Date.now() }; if (r.status !== 'no-address') { menuCache[v.id] = r; saveMenus(); } }
+        try { r = { ...(await realMenuFor(live, v, addressId)), at: Date.now(), addressId }; if (r.status !== 'no-address') { menuCache[ck] = r; saveMenus(); } }
         catch (e) { r = { status: 'error', menu: [], error: e.message }; }
       }
       v.menu = r.menu || [];
@@ -212,7 +215,7 @@ function view(s, req) {
     loadLive(s, null);
   }
   const people = readyPeople(s);
-  const solution = solve(people, venuePool(s));
+  const solution = applyVotes(s, solve(people, venuePool(s)));
   const selected = s.selectedVenueId ? [...solution.ranked, ...solution.rejected].find((r) => r.venue.id === s.selectedVenueId) : null;
   return {
     id: s.id,
@@ -246,8 +249,81 @@ function view(s, req) {
       dineoutPayPaise: s.settlement ? s.settlement.paidPaise : 0,
       rewardsPaise: s.rewards?.released ? s.rewards.totalPaise : 0,
     },
+    notice: s.notice || null,
+    votes: votesOf(s),
+    crew: crewMemory(s, me),
+    archived: !!s.archived,
+    endedAs: s.endedAs || null,
     taxRate: TAX_RATE,
   };
+}
+
+// ---------- votes: "I'd like this one" / "not for me" ----------
+function votesOf(s) {
+  const out = {};
+  for (const p of s.people) {
+    for (const id of p.likes || []) (out[id] ||= { likes: [], nos: [] }).likes.push(p.id);
+    for (const id of p.nos || []) (out[id] ||= { likes: [], nos: [] }).nos.push(p.id);
+  }
+  return out;
+}
+/** A "not for me" takes a place off the list (with who and why); likes lift a place up the ranking. */
+function applyVotes(s, sol) {
+  const votes = votesOf(s);
+  const name = (id) => s.people.find((p) => p.id === id)?.name || 'Someone';
+  const ranked = [], rejected = [...sol.rejected];
+  for (const r of sol.ranked) {
+    const v = votes[r.venue.id];
+    if (v?.nos.length) rejected.push({ ...r, feasible: false, blockers: v.nos.map((id) => ({ personId: id, name: name(id), reason: 'would rather not go here' })) });
+    else ranked.push({ ...r, likes: v?.likes.length || 0 });
+  }
+  ranked.sort((a, b) => b.compat + b.likes * 6 - (a.compat + a.likes * 6));
+  return { ...sol, ranked, rejected, top: ranked[0] || null };
+}
+
+// ---------- memory: what this crew and this person ate before ----------
+function crewMemory(s, me) {
+  const keys = new Set(s.people.map((p) => p.student?.key).filter(Boolean));
+  const past = allHistory().filter((h) => h.id !== s.id && h.status === 'settled');
+  const together = past
+    .map((h) => ({ h, shared: h.members.filter((m) => keys.has(m.key)) }))
+    .filter((x) => x.shared.length >= 2)
+    .sort((a, b) => b.h.date - a.h.date)
+    .slice(0, 3)
+    .map(({ h, shared }) => ({ title: h.title, date: h.date, venueId: h.venueId, venueName: h.venueName, names: shared.map((m) => m.name), dishes: h.dishes.slice(0, 6) }));
+  let mine = null;
+  if (me?.student?.key) {
+    const mineH = historyFor(me.student.key).filter((h) => h.status === 'settled');
+    const dishes = [...new Set(mineH.flatMap((h) => h.perPerson?.[me.student.key] || []))].filter((d) => !/meal$|estimated/i.test(d)).slice(0, 5);
+    mine = { dishes, visits: mineH.length };
+  }
+  return { together, mine };
+}
+
+/** Move a finished or cancelled group into history. The link keeps showing a read-only summary. */
+function archive(s, status) {
+  const venue = s.booking ? venuePool(s).find((v) => v.id === s.booking.venueId) : null;
+  const items = s.bill?.items || [];
+  const perPerson = {};
+  for (const p of s.people) {
+    if (!p.student) continue;
+    perPerson[p.student.key] = items.filter((i) => i.consumers.some((c) => (typeof c === 'string' ? c : c.id) === p.id)).map((i) => i.name);
+    if (!perPerson[p.student.key].length && s.selectedVenueId) {
+      const sel = solve(readyPeople(s), venuePool(s)).ranked.find((r) => r.venue.id === s.selectedVenueId);
+      perPerson[p.student.key] = sel?.perPerson.find((x) => x.personId === p.id)?.meal.items.map((i) => i.name) || [];
+    }
+  }
+  addHistory({
+    id: s.id, title: s.title, status, date: Date.now(),
+    venueId: venue?.id || s.booking?.venueId || null, venueName: s.booking?.venueName || null, cuisines: venue?.cuisines || [],
+    members: s.people.filter((p) => p.student).map((p) => ({ key: p.student.key, name: p.name })),
+    dishes: [...new Set(items.map((i) => i.name))],
+    perPerson,
+    paidPaise: s.settlement?.paidPaise || 0,
+    rewardPaise: s.rewards?.released ? s.rewards.totalPaise : 0,
+  });
+  s.archived = true;
+  s.endedAs = status;
 }
 
 const myPrefsFromBody = (b, prev = {}) => {
@@ -301,6 +377,12 @@ async function api(req, res, u) {
     try { return send(res, 200, confirmVerification(b.challengeId, b.code)); } catch (e) { throw new HttpError(e.status || 400, e.message); }
   }
 
+  if ((r = m('GET', /^\/api\/history$/))) {
+    const st = studentFor(req.headers['x-student']);
+    if (!st) throw new HttpError(401, 'Verify first');
+    return send(res, 200, historyFor(st.emailHash).slice(0, 20).map((h) => ({ id: h.id, title: h.title, status: h.status, date: h.date, venueName: h.venueName, names: h.members.map((m) => m.name), paidPaise: h.paidPaise, rewardPaise: h.rewardPaise, myDishes: h.perPerson?.[st.emailHash] || [] })));
+  }
+
   if ((r = m('POST', /^\/api\/sessions$/))) {
     const b = await readBody(req);
     const name = String(b.hostName || '').trim().slice(0, 30);
@@ -336,8 +418,12 @@ async function api(req, res, u) {
     if (req.method === 'GET' && action === '') return send(res, 200, view(s, req));
 
     if (req.method === 'GET' && action === 'events') {
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
+      // no-transform stops proxies (e.g. a Cloudflare tunnel) from compressing and holding back events.
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+      res.flushHeaders?.();
       res.write('retry: 2000\n\n');
+      const ping = setInterval(() => res.write(': ping\n\n'), 20000); // keeps idle connections open through proxies
+      req.on('close', () => clearInterval(ping));
       if (!clients.has(s.id)) clients.set(s.id, new Set());
       clients.get(s.id).add(res);
       req.on('close', () => clients.get(s.id)?.delete(res));
@@ -372,6 +458,7 @@ async function api(req, res, u) {
 
     if (req.method !== 'POST' && req.method !== 'PUT') throw new HttpError(405, 'Method not allowed');
     const b = await readBody(req);
+    if (s.archived && action !== 'pay') throw new HttpError(409, s.endedAs === 'cancelled' ? 'This plan was cancelled. Start a new group.' : 'This group is finished. Start a new group.');
 
     if (action === 'join') {
       if (s.stage !== 'gather') throw new HttpError(409, 'This session has already moved past choosing');
@@ -403,6 +490,43 @@ async function api(req, res, u) {
       }
       putSession(s);
       broadcast(s.id);
+      return send(res, 200, view(s, req));
+    }
+
+    if (action === 'vote') {
+      const me = needMe(s, req);
+      if (s.stage !== 'gather') throw new HttpError(409, 'Voting closes once a table is booked');
+      const id = String(b.venueId || '');
+      if (!venuePool(s).some((v) => v.id === id)) throw new HttpError(404, 'Unknown restaurant');
+      me.likes = (me.likes || []).filter((x) => x !== id);
+      me.nos = (me.nos || []).filter((x) => x !== id);
+      if (b.value === 'like') me.likes.push(id);
+      else if (b.value === 'no') me.nos.push(id);
+      putSession(s); broadcast(s.id);
+      return send(res, 200, view(s, req));
+    }
+
+    if (action === 'leave') {
+      // Last-minute opt-out. Allowed until the bill is split; after that the shares already include you.
+      const me = needMe(s, req);
+      if (me.isHost) throw new HttpError(409, 'As the host, cancel the plan instead (or ask someone else to host)');
+      if (s.archived) throw new HttpError(409, 'This group has ended');
+      if (s.bill) throw new HttpError(409, 'The bill has already been split. Ask the host to settle it first');
+      s.people = s.people.filter((p) => p.id !== me.id);
+      if (s.booking) s.booking.guests = s.people.length; // live bookings must be changed in the Swiggy app
+      s.notice = { at: Date.now(), text: `${me.name} can't make it and left the group.` };
+      s.switch = null;
+      putSession(s); broadcast(s.id);
+      return send(res, 200, { left: true });
+    }
+
+    if (action === 'cancel') {
+      needHost(s, req);
+      if (s.settlement) throw new HttpError(409, 'Already paid; nothing to cancel');
+      if (Object.values(s.payments || {}).some((p) => p.status === 'paid')) throw new HttpError(409, 'Someone has already paid their share, so the plan can\'t be cancelled here');
+      archive(s, 'cancelled');
+      s.stage = 'cancelled';
+      putSession(s); broadcast(s.id);
       return send(res, 200, view(s, req));
     }
 
@@ -541,6 +665,7 @@ async function api(req, res, u) {
         });
         s.rewards = { ...rewards, label: o?.label || null, released: rewards.eligible, simulated: true, at: Date.now() };
         s.stage = 'settled';
+        archive(s, 'settled');
       }
       putSession(s);
       broadcast(s.id);

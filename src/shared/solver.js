@@ -23,12 +23,16 @@ export function prefList(person) {
   return prefs;
 }
 
+// Common Indian spelling variants, so "mutton biriyani" finds "Mutton Biryani".
+const SPELLINGS = [[/\bb(i|e)?r(i|e)?y?a?n(i|y)\b/g, 'biryani'], [/\bbriyani\b/g, 'biryani'], [/\bpanner\b/g, 'paneer'], [/\bdosai\b/g, 'dosa'], [/\bchiken\b/g, 'chicken'], [/\bmughlai\b/g, 'mughlai'], [/\bshawarma|shawrma|shavarma\b/g, 'shawarma'], [/\bparotta|porotta|parota\b/g, 'parotta'], [/\bnoodle\b/g, 'noodles']];
+const canon = (s) => SPELLINGS.reduce((t, [re, to]) => t.replace(re, to), norm(s));
+
 function wantMatches(want, item, venue) {
-  const nw = norm(want);
+  const nw = canon(want);
   if (!nw) return false;
-  if (norm(venue.name).includes(nw)) return true;
+  if (canon(venue.name).includes(nw)) return true;
   if (item) {
-    const hay = norm([item.name, item.cuisine, ...(item.tags || [])].join(' '));
+    const hay = canon([item.name, item.cuisine, ...(item.tags || [])].join(' '));
     if (hay.includes(nw)) return true;
     const tokens = nw.split(' ').filter((t) => t.length > 2);
     if (tokens.length && tokens.every((t) => hay.includes(t))) return true;
@@ -58,7 +62,13 @@ function scoreMeal(prefs, items, venue, estimated) {
   let score = 0;
   const satisfied = [];
   const missed = [];
+  const unknown = []; // without a menu, dishes and cravings can't be checked either way
   for (const p of prefs) {
+    if (estimated && p.kind !== 'cuisine' && !prefSatisfied(p, items, venue, true)) {
+      unknown.push(p);
+      score += PREF_WEIGHT[p.kind] * 0.5;
+      continue;
+    }
     if (prefSatisfied(p, items, venue, estimated)) {
       score += PREF_WEIGHT[p.kind];
       satisfied.push(p);
@@ -66,7 +76,7 @@ function scoreMeal(prefs, items, venue, estimated) {
       missed.push(p);
     }
   }
-  return { score, satisfied, missed };
+  return { score, satisfied, missed, unknown };
 }
 
 /** Best individual meal for one person at one venue, or an infeasible reason. */
@@ -86,12 +96,13 @@ export function bestMealForPerson(person, venue) {
       };
     }
     const items = [{ name: 'Typical meal (estimated from cost for two)', price: est, estimated: true }];
-    const { satisfied, missed } = scoreMeal(prefs, items, venue, true);
+    const { satisfied, missed, unknown } = scoreMeal(prefs, items, venue, true);
     return {
       feasible: true,
       meal: { items, subtotal: est, cost, estimated: true },
       satisfied,
       missed,
+      unknown,
       dietUnverified: !!person.diet && person.diet !== 'nonveg',
     };
   }
@@ -132,11 +143,19 @@ export function bestMealForPerson(person, venue) {
       }
     }
   }
+  // Say why a named dish isn't in the plan, e.g. "Mutton Biryani is ₹336 with tax, over your ₹300".
+  const missed = best.missed.map((p) => {
+    if (p.kind !== 'want') return p;
+    const hit = venue.menu.find((i) => wantMatches(p.values[0], i, venue));
+    if (!hit) return { ...p, note: `No ${p.label} on the menu` };
+    if (!dietAllows(person.diet, hit)) return { ...p, note: `${hit.name} doesn't fit your diet` };
+    return { ...p, note: `${hit.name} is ${fmtRupees(withTax(hit.price))} with tax, over your ${fmtRupees(budget)}` };
+  });
   return {
     feasible: true,
     meal: { items: best.items, subtotal: best.subtotal, cost: best.cost, estimated: false },
     satisfied: best.satisfied,
-    missed: best.missed,
+    missed,
     best,
     candidates,
   };
@@ -209,8 +228,9 @@ export function evaluateVenue(people, venue) {
       blockers.push({ personId: p.id, name: p.name, reason: r.reason });
       continue;
     }
-    const total = r.satisfied.length + r.missed.length;
-    const sat = total === 0 ? 1 : r.satisfied.length / total;
+    const unknown = r.unknown || [];
+    const total = r.satisfied.length + r.missed.length + unknown.length;
+    const sat = total === 0 ? 1 : (r.satisfied.length + unknown.length * 0.5) / total; // unknowns count half
     if (r.candidates) cands.set(p.id, r.candidates);
     perPerson.push({
       personId: p.id,
@@ -221,6 +241,7 @@ export function evaluateVenue(people, venue) {
       headroom: Number(p.budget) - r.meal.cost,
       satisfied: r.satisfied,
       missed: r.missed,
+      unknown,
       sat,
       dietUnverified: !!r.dietUnverified,
     });
@@ -244,8 +265,9 @@ export function evaluateVenue(people, venue) {
 
   const nudge = nudgeToOffer(people, perPerson, cands, venue.groupOffer);
   for (const x of perPerson) {
-    const t = x.satisfied.length + x.missed.length;
-    x.sat = t === 0 ? 1 : x.satisfied.length / t;
+    const u = (x.unknown || []).length;
+    const t = x.satisfied.length + x.missed.length + u;
+    x.sat = t === 0 ? 1 : (x.satisfied.length + u * 0.5) / t;
   }
   const mean = (a) => a.reduce((t, x) => t + x, 0) / a.length;
   const meanSat = mean(perPerson.map((x) => x.sat));
@@ -273,12 +295,14 @@ export function evaluateVenue(people, venue) {
   }
   const prefTotals = perPerson.reduce((t, x) => t + x.satisfied.length + x.missed.length, 0);
   const prefHit = perPerson.reduce((t, x) => t + x.satisfied.length, 0);
-  if (prefTotals) why.push(`${prefHit} of ${prefTotals} wishes met${prefHit === prefTotals ? ', nobody compromises' : ''}.`);
+  const unknowns = perPerson.reduce((t, x) => t + (x.unknown || []).length, 0);
+  if (prefTotals) why.push(`${prefHit} of ${prefTotals} wishes met${prefHit === prefTotals && !unknowns ? ', nobody compromises' : ''}.`);
+  if (unknowns) why.push("This restaurant's menu isn't online, so specific dishes and cravings can't be checked here.");
   const tight = [...perPerson].sort((a, b) => a.budget - b.budget)[0];
   why.push(`Tightest budget is ${tight.name}'s ${fmtRupees(tight.budget)}. Their meal comes to about ${fmtRupees(Math.round(tight.cost))}.`);
   if (nudge.applied) {
     why.push(
-      'To unlock the group offer, ' +
+      'To unlock the student group reward, ' +
         nudge.added.map((a) => `${a.name} adds ${a.added.join(' + ')}`).join('; ') +
         ', still within their own budgets and without losing any wish.',
     );
@@ -286,8 +310,8 @@ export function evaluateVenue(people, venue) {
   if (offer) {
     why.push(
       offer.eligible
-        ? `Group offer applies: ${offer.percent}% back, about ${fmtRupees(offer.estReward)} for the group.`
-        : `So close to the group offer: ${[offer.needGuests ? `${offer.needGuests} more guest(s)` : '', offer.needSpend ? `${fmtRupees(offer.needSpend)} more spend` : ''].filter(Boolean).join(' and ')} needed.`,
+        ? `Student group reward applies: ${offer.percent}% back, about ${fmtRupees(offer.estReward)} for the group.`
+        : `So close to the student group reward: ${[offer.needGuests ? `${offer.needGuests} more guest(s)` : '', offer.needSpend ? `${fmtRupees(offer.needSpend)} more spend` : ''].filter(Boolean).join(' and ')} needed.`,
     );
   }
   if (info.menuSource === 'estimated') why.push('Menu is not available for this venue, so spend is estimated from cost for two and dietary fit is unverified.');

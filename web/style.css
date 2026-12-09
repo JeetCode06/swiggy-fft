@@ -266,3 +266,11 @@ details[open]>summary::after{content:" –"}
 .captured{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px;margin:14px 0 8px}
 .captured b{display:block;font-size:24px;letter-spacing:-.02em}
 .captured span{font-size:12.5px;color:var(--ink-3)}
+
+/* votes */
+.foot.votes{flex-wrap:wrap}
+.foot.votes .grow{min-width:140px}
+.btn.on-like{border-color:var(--orange);background:var(--orange-wash);color:var(--orange-ink)}
+.panel.ended{border:2px solid var(--ok)}
+.panel.past{padding:14px 16px;margin-top:10px}
+a.btn{text-decoration:none;color:inherit}a.btn.primary{color:#fff}

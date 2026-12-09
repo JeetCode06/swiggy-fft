@@ -116,3 +116,28 @@ test('avoid: "not spicy" steers away from spicy dishes', () => {
   const r = bestMealForPerson(p, VENUES.find((v) => v.id === 'v_wok'));
   assert.ok(r.meal.items.every((i) => !(i.tags || []).includes('spicy')), r.meal.items.map((i) => i.name).join(', '));
 });
+
+test('spelling variants still match dishes ("mutton biriyani" finds "Mutton Biryani")', () => {
+  const p = P('a', 'Satrajit', 400, 'nonveg', { wants: ['mutton biriyani'] });
+  const r = bestMealForPerson(p, VENUES.find((v) => v.id === 'v_spice'));
+  assert.ok(r.meal.items.some((i) => i.name === 'Mutton Biryani'), r.meal.items.map((i) => i.name).join(', '));
+  assert.equal(r.missed.length, 0);
+});
+
+test('without a menu, dishes and cravings are "unknown", not missed, and count half', () => {
+  const live = { id: 'x', name: 'Live Place', cuisines: ['Kerala'], estimatedPerHead: 250, menu: [], source: 'live' };
+  const r = solve([P('a', 'Satrajit', 400, 'nonveg', { wants: ['mutton biryani'], cravings: ['spicy'] })], [live]);
+  const pp = r.ranked[0].perPerson[0];
+  assert.equal(pp.missed.length, 0);
+  assert.deepEqual(pp.unknown.map((u) => u.kind).sort(), ['craving', 'want']);
+  assert.equal(r.ranked[0].compromises.length, 0);
+  assert.ok(pp.sat > 0 && pp.sat < 1);
+  assert.ok(r.ranked[0].why.some((w) => /menu isn't online/.test(w)));
+});
+
+test('a named dish you can\'t afford is explained, not silently swapped', () => {
+  const p = P('a', 'Satrajit', 300, 'nonveg', { wants: ['mutton biriyani'] });
+  const r = bestMealForPerson(p, VENUES.find((v) => v.id === 'v_spice'));
+  assert.ok(!r.meal.items.some((i) => i.name === 'Mutton Biryani'));
+  assert.match(r.missed[0].note, /Mutton Biryani is ₹3\d\d(\.\d+)? with tax, over your ₹300/);
+});

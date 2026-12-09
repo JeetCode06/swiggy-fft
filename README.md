@@ -6,9 +6,11 @@ A group-dining layer on Swiggy Dineout for college students, built for Swiggy Fo
 
 1. **Verify.** Every member verifies a college email to join. Each occasion turns the table into verified Swiggy student users.
 2. **Choose.** Everyone enters budget, diet (veg, egg, Jain, eats anything, non-veg only), cravings and dishes. A deterministic engine ranks restaurants that work for everyone and shows what each person could order. Live free tables and parking are shown for the top picks, so nobody phones around.
-3. **Book.** A Dineout reservation for the table.
+   Anyone can **like** a place or say **not for me** (that takes it off the list, with their name). Likes lift places up the ranking.
+3. **Book.** A Dineout reservation for the table. Anyone can tap **I can't make it** until the bill is split; the host can **cancel the plan**.
 4. **Pay together.** After dinner the host enters the restaurant's bill once. Swiggy settles it in **one Dineout Pay payment**, and each verified member pays only their own share into it. Dishes set the proportions; the money is what Swiggy charges after the Dineout offer.
-5. **Reward.** When everyone has paid, a **student group reward** (a % of what each person actually paid through Swiggy) comes back as Dine Cash.
+5. **Reward.** When everyone has paid, a **student group reward** (a % of what each person actually paid through Swiggy) comes back as Dine Cash. The group then moves to **history** (read-only summary, "Start a new group").
+6. **Memory.** What each person ate is remembered, so the next time they verify they get "From your last dinner" suggestions, and groups that ate together before see where they went.
 
 **Why a padded bill can't farm rewards.** The reward is a few percent of money that actually reached the restaurant through Swiggy. Inflating the bill means really paying the restaurant more, which always costs more than the extra reward. No photo checks are needed.
 
