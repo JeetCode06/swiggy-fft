@@ -6,7 +6,7 @@
 //   "Grand Total       1518.00"         -> printedTotalPaise: 151800
 //   "Discount          -100.00"         -> adjustPaise: -10000                     (spread over everyone)
 
-const SKIP = /\b(bill\s*no|bill\s*#|invoice|table|tbl|date|time|gstin|gst\s*no|fssai|phone|ph\b|mob|mobile|cashier|captain|steward|waiter|server|guest|pax|covers|thank|visit|www|http|kot|order\s*no|token|counter|address|road|street|nagar|state code|hsn|sac\b|e\s*&\s*o|subject to)\b/i;
+const SKIP = /\b(bill\s*no|bill\s*#|invoice|table|tbl|date|time|gstin|gst\s*no|fssai\w*|phone|ph\b|mob|mobile|cashier|captain|steward|waiter|server|guest|pax|covers|thank|visit|www|http|kot|order\s*no|token|counter|address|road|street|nagar|state code|hsn|sac\b|e\s*&\s*o|subject to)\b/i;
 const TOTAL = /\b(grand\s*total|net\s*(amount|total|payable|amt)|total\s*(amount|payable|due|amt)|amount\s*(payable|due)|bill\s*amount|to\s*pay|payable)\b|^\s*total\b/i;
 const SUBTOTAL = /\b(sub\s*-?\s*total|item\s*total|food\s*total|gross\s*(amount|total)?|total\s*before)\b/i;
 const ADJUST = /\b(discount|disc\b|less\b|coupon|offer|promo|round(ed)?\s*(off|of)|roundoff|r\/o)\b/i;
@@ -37,6 +37,8 @@ function cleanEdges(raw) {
       .replace(/^\s*[^\w\s(₹¥]+\s*/, ''); // leading symbols
     if (t === before) break;
   }
+  // "SGST 2.5%   85.7%": with the rate already on the line, a final "%" after one decimal is a misread 5.
+  if (/\d\s*%.*\s\d+[.,]\d%\s*$/.test(t)) t = t.replace(/(\d+[.,]\d)%\s*$/, '$15');
   return t;
 }
 // GSTIN, FSSAI and other codes mixing letters and digits are never dishes.
@@ -52,14 +54,14 @@ export function parseBillText(text) {
   const skipped = [], notes = [];
   let last = null; // the dish just read, so "(Qtr)" on the next line joins its name
   for (const raw of String(text || '').split(/\r?\n/)) {
-    const line = cleanEdges(raw).replace(/₹|¥|\brs\.?(?=\s|\d)|\binr\b/gi, ' ').trim();
+    const line = cleanEdges(raw).replace(/₹|¥|£|€|\brs\.?(?=\s|\d)|\binr\b/gi, ' ').trim();
     if (!line || !/[a-z]/i.test(line)) { continue; }
     // The amount is the last number on the line, standing on its own (not the end of a code like "...G1Z7").
-    const m = line.match(/(?:^|\s|:)(-?\s*\d[\d,]*(?:[.,]\d{1,2})?)\s*-?\s*$/);
+    const m = line.match(/(?:^|\s|:)([+-]?\s*\d[\d,]*(?:[.,]\d{1,2})?)\s*-?\s*$/);
     if (!m) {
       const words = tidy(line);
       const wrapped = /^[a-z][a-z'&-]*( [a-z][a-z'&-]*){0,2}$/i.test(words) && words.length <= 22 && !NOTNAME.test(words);
-      if (last && (VARIANT.test(line) || wrapped) && !TOTAL.test(line) && !SUBTOTAL.test(line) && !SKIP.test(line) && !HEADER.test(line)) { last.name = `${last.name} ${titleCase(words)}`.slice(0, 60); }
+      if (last && (VARIANT.test(line) || wrapped) && !TOTAL.test(line) && !SUBTOTAL.test(line) && !SKIP.test(line) && !HEADER.test(line)) { last.name = `${last.name} ${titleCase(words)}`.slice(0, 60); if (SHARED.test(last.name)) last.kind = 'shared'; } // "Packaged Drinking / Water"
       last = null; continue;
     }
     const numText = m[1].replace(/\s/g, '');
@@ -73,7 +75,7 @@ export function parseBillText(text) {
     if (SUBTOTAL.test(head)) { subtotalPaise = paise(Math.abs(amount)); continue; }
     if (ADJUST.test(head)) { adjustPaise += /round/i.test(head) ? paise(amount) : -paise(Math.abs(amount)); continue; }
     if (SKIP.test(head) || CODE.test(head)) { skipped.push(raw.trim()); continue; }
-    if (amount <= 0) continue;
+    if (amount <= 0 || amount >= 100000) { if (amount > 0) skipped.push(raw.trim()); continue; } // licence numbers, phone numbers
     // A lone digit is almost always a stray mark; real prices have two digits or paise.
     if (/^\d$/.test(numText)) { skipped.push(raw.trim()); continue; }
     // "Name  qty  rate  amount": when qty × rate is the amount, keep the quantity.
@@ -111,4 +113,42 @@ export function parseBillText(text) {
   else if (printedTotalPaise && Math.abs(sum - printedTotalPaise) > 100) warnings.push(`The lines add up to ₹${(sum / 100).toFixed(2)} but the bill says ₹${(printedTotalPaise / 100).toFixed(2)}. Check for a missed or misread line.`);
   for (const l of lines) delete l.tax;
   return { lines, printedTotalPaise, subtotalPaise, adjustPaise, warnings, skipped, notes };
+}
+
+/**
+ * The same result, from a bill a vision model has already read into fields:
+ * { items: [{ name, qty, amount }], charges: [{ name, amount }], roundOff, discount, subtotal, total, taxIncluded }.
+ * Numbers can come back as strings ("1,990.00"); anything missing is treated as absent.
+ */
+export function fromStructured(o) {
+  const num = (v) => { const n = typeof v === 'number' ? v : money(String(v ?? '').replace(/[₹\s]|rs\.?/gi, '')); return Number.isFinite(n) ? n : 0; };
+  const nm = (v) => { const t = titleCase(tidy(String(v || ''))); return (t.charAt(0).toUpperCase() + t.slice(1)).slice(0, 60); };
+  const lines = [], notes = [];
+  for (const it of Array.isArray(o?.items) ? o.items : []) {
+    const name = nm(it?.name), amount = num(it?.amount);
+    if (!name || amount <= 0) continue;
+    const qty = Math.min(50, Math.max(1, Math.round(num(it?.qty)) || 1));
+    lines.push({ name, qty, pricePaise: paise(amount), kind: SHARED.test(name) ? 'shared' : 'item' });
+  }
+  const taxes = [];
+  for (const c of Array.isArray(o?.charges) ? o.charges : []) {
+    const name = nm(c?.name), amount = num(c?.amount);
+    if (!name || amount <= 0) continue;
+    const l = { name, qty: 1, pricePaise: paise(amount), kind: 'shared' };
+    lines.push(l);
+    if (TAXNAME.test(name) || (/\d\s*%/.test(name) && !/serv|svc|chg|charge/i.test(name))) taxes.push(l);
+  }
+  const adjustPaise = paise(num(o?.roundOff)) - paise(Math.abs(num(o?.discount)));
+  const printedTotalPaise = num(o?.total) > 0 ? paise(num(o.total)) : null;
+  const subtotalPaise = num(o?.subtotal) > 0 ? paise(num(o.subtotal)) : null;
+  if (taxes.length) {
+    const all = lines.reduce((t, l) => t + l.pricePaise, 0) + adjustPaise, noTax = all - taxes.reduce((t, l) => t + l.pricePaise, 0);
+    const included = printedTotalPaise ? Math.abs(noTax - printedTotalPaise) <= 100 && Math.abs(all - printedTotalPaise) > 100 : o?.taxIncluded === true;
+    if (included) { for (const t of taxes) lines.splice(lines.indexOf(t), 1); notes.push('Tax is already included in the prices on this bill.'); }
+  }
+  const sum = lines.reduce((t, l) => t + l.pricePaise, 0) + adjustPaise;
+  const warnings = [];
+  if (!lines.length) warnings.push("Couldn't find any dishes on that photo. Try again in better light, flat and close, or type the bill in.");
+  else if (printedTotalPaise && Math.abs(sum - printedTotalPaise) > 100) warnings.push(`The lines add up to ₹${(sum / 100).toFixed(2)} but the bill says ₹${(printedTotalPaise / 100).toFixed(2)}. Check for a missed or misread line.`);
+  return { lines, printedTotalPaise, subtotalPaise, adjustPaise, warnings, skipped: [], notes };
 }

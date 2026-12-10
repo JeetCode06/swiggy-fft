@@ -98,5 +98,9 @@ export async function preparePhoto(file) {
   for (let i = 0, k = 0; i < W * H; i++, k += 4) { const v = ink[i] ? 0 : 255; px[k] = px[k + 1] = px[k + 2] = v; px[k + 3] = 255; }
   g.putImageData(d, 0, 0);
   c.dataset.skew = String(skew);
-  return c.toDataURL('image/png');
+  // The colour photo too, whole and moderately sized, for a vision model to read (if the server has one).
+  const os = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const oc = document.createElement('canvas'); oc.width = Math.round(img.width * os); oc.height = Math.round(img.height * os);
+  oc.getContext('2d').drawImage(img, 0, 0, oc.width, oc.height);
+  return { image: c.toDataURL('image/png'), original: oc.toDataURL('image/jpeg', 0.85) };
 }

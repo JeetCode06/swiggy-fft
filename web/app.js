@@ -947,7 +947,7 @@ function bindBill() {
     const again = (V.lines || []).some((l) => l.claims.length);
     if (again && !confirmTwice('rescan')) { toast('People have already tapped lines. Choose the photo again to start over.'); return; }
     scanState = { busy: true, error: '' }; renderBill();
-    try { const image = await preparePhoto(file); V = await api('POST', `/sessions/${SID}/scan`, { image, replace: again }, SID); scanState = { busy: false, error: '' }; splitDraft.total = ''; }
+    try { const { image, original } = await preparePhoto(file); V = await api('POST', `/sessions/${SID}/scan`, { image, original, replace: again }, SID); scanState = { busy: false, error: '' }; splitDraft.total = ''; }
     catch (e) { scanState = { busy: false, error: e.message }; }
     render();
   });

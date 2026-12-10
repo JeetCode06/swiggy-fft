@@ -785,7 +785,8 @@ async function api(req, res, u) {
         if (s.lines.some((l) => l.claims.length) && b.replace !== true) throw new HttpError(409, 'People have already put their names on lines. Scanning again starts over');
         const { scanBill } = await import('./scan.js');
         let r;
-        try { r = await scanBill(Buffer.from(m[2], 'base64'), m[1]); } catch (e) { throw new HttpError(e.status || 502, e.status ? e.message : `Couldn't read that photo (${e.message.slice(0, 80)}). Try again, or type the bill in`); }
+        const o = String(b.original || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+        try { r = await scanBill(Buffer.from(m[2], 'base64'), m[1], o ? { buffer: Buffer.from(o[2], 'base64'), mediaType: o[1] } : null); } catch (e) { throw new HttpError(e.status || 502, e.status ? e.message : `Couldn't read that photo (${e.message.slice(0, 80)}). Try again, or type the bill in`); }
         if (!r.lines.length) throw new HttpError(422, r.warnings[0]);
         s.lines = r.lines.slice(0, 80).map(lineFrom);
         s.scan = { source: r.source, printedTotalPaise: r.printedTotalPaise, adjustPaise: r.adjustPaise, warnings: r.warnings, notes: r.notes || [], at: Date.now() };

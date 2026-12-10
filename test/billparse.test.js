@@ -120,3 +120,50 @@ test('edge cases: wrapped names, serial numbers, codes and stray digits', () => 
   const r = parseBillText(['1 Paneer Butter    1   240   240.00', 'Masala', '7 Up              2    20    40.00', '32ABRPU4549G1Z7', 'Name:                         4', 'Tea                2    10    20', 'Grand Total            300.00'].join('\n'));
   assert.deepEqual(r.lines.map((l) => [l.name, l.qty, l.pricePaise / 100]), [['Paneer Butter Masala', 1, 240], ['7 Up', 2, 40], ['Tea', 2, 20]]);
 });
+
+// OCR of a bill photographed on top of a printed menu, after the layout pass kept only the bill's blocks.
+const ZAATAR_OCR = `Zaatar Restaurant
+1414 Dinbai House
+Customs Road
+Kozhikode
+GSTIN:32AADFZ0276A1ZN
+FSSAIL:11322011000226
+Name:
+————
+Date: 21/11/26     Dine In: 17
+21:36
+Cashier: kakkai    Bill No.: 24057
+Assign to: kakkai
+Ne.Item             Qty. Price Amount
+1 Waves Of Zaatar     1 1990.00 1990.00
+Platter
+2 Bone Marrow        1 590.00   590.00
+3 Creamy Butter Garlic 1 570.00 570.00
+Prawns
+4 Packaged Drinking     1   20.00    20.00
+Water
+5 Choco Gravity        1 160.00   160.00
+6 Tender Pudding        1 120.00    120.00
+.     Sub
+Total Qly: 6   Total  3450.00
+SGST 2.5%    85.7%
+CGST 2.5%    85.7%
+———————————— A
+Round off          +0.50
+Grand Total £3622.00
+-
+#We Serve Happiness..
+on HEE SE
+—
+—`;
+
+test('a bill on a menu: six dishes, water shared, "85.7%" read as 85.75, round-off, adds up to 3622', () => {
+  const r = parseBillText(ZAATAR_OCR);
+  assert.deepEqual(r.lines.map((l) => [l.name, l.pricePaise / 100, l.kind]), [
+    ['Waves Of Zaatar Platter', 1990, 'item'], ['Bone Marrow', 590, 'item'], ['Creamy Butter Garlic Prawns', 570, 'item'], ['Packaged Drinking Water', 20, 'shared'],
+    ['Choco Gravity', 160, 'item'], ['Tender Pudding', 120, 'item'], ['SGST 2.5%', 85.75, 'shared'], ['CGST 2.5%', 85.75, 'shared'],
+  ]);
+  assert.equal(r.adjustPaise, 50);
+  assert.equal(r.printedTotalPaise, 362200);
+  assert.deepEqual(r.warnings, []);
+});
