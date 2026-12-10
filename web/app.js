@@ -133,8 +133,8 @@ async function historyPage() {
     const cash = done.reduce((t, h) => t + (h.mine?.rewardPaise || 0), 0);
     const day = (h) => new Date((h.when?.date ? h.when.date + 'T12:00:00+05:30' : h.date));
     body.innerHTML = `<div class="hist-head"><div><h1 style="margin:10px 0 4px">Your dinners</h1>
-        ${done.length ? `<div class="hist-saved num">${rs2(savedP)}</div><p class="small mute" style="margin:2px 0 0">saved eating out together</p>` : ''}</div></div>
-      ${done.length ? `<div class="hist-stats"><span><b>${done.length}</b> dinner${done.length > 1 ? 's' : ''}</span><span><b>${rs2(paid)}</b> paid through Swiggy</span>${cash ? `<span><b>${rs2(cash)}</b> back as Dine Cash</span>` : ''}</div>` : ''}
+        ${savedP ? `<div class="hist-saved num">${rs2(savedP)}</div><p class="small mute" style="margin:2px 0 0">saved eating out together</p>` : ''}</div></div>
+      ${done.length ? `<div class="hist-stats">${savedP ? `<span><b>${done.length}</b> dinner${done.length > 1 ? 's' : ''}</span>` : `<span><b>${done.length}</b> dinner${done.length > 1 ? 's' : ''} together</span>`}<span><b>${rs2(paid)}</b> paid through Swiggy</span>${cash ? `<span><b>${rs2(cash)}</b> back as Dine Cash</span>` : ''}</div>` : ''}
       ${list.length ? list.map((h) => `<a class="hcard ${h.status}" href="/s/${esc(h.id)}">
         <div class="hdate"><b>${day(h).getDate()}</b><span>${day(h).toLocaleDateString('en-IN', { month: 'short' })}</span></div>
         <div><h3>${esc(h.venueName || h.title)}</h3>
