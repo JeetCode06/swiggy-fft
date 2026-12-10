@@ -1062,7 +1062,7 @@ async function renderLiveBox() {
   const box = $('#liveBox');
   try {
     const s = await api('GET', '/live/status');
-    box.innerHTML = s.fake ? `<span class="pill plain" title="Real Swiggy data recorded on ${esc(s.recordedOn || '')}">Recorded Swiggy data</span>` : s.loggedIn ? '<span class="pill ok">Swiggy connected</span>' : '<button class="btn sm primary" id="lc">Connect Swiggy</button>';
+    box.innerHTML = s.fake ? `<span class="pill plain" title="Real Swiggy data recorded on ${esc(s.recordedOn || '')}">Recorded Swiggy data</span>` : s.loggedIn ? '<span class="pill ok">Swiggy connected</span>' : s.operatorOnly ? '<span class="pill plain">Swiggy not connected</span>' : '<button class="btn sm primary" id="lc">Connect Swiggy</button>';
     const b = $('#lc');
     if (b) b.onclick = guard(async () => { const r = await api('POST', '/live/login'); if (r.needsAuth && r.authUrl) location.href = r.authUrl; else renderLiveBox(); });
   } catch { box.textContent = ''; }

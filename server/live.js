@@ -40,7 +40,9 @@ const isTransient = (e) => isRateLimit(e) || [500, 502, 503, 504].includes(e?.co
 export class Live {
   constructor(port) {
     this.provider = new FileOAuthProvider({
-      redirectUrl: `http://localhost:${port}/oauth/callback`,
+      // On a laptop Swiggy accepts http://localhost. A deployed site needs its HTTPS callback
+      // registered with Swiggy (email builders@swiggy.in, per docs/start/authenticate), then PUBLIC_URL set.
+      redirectUrl: process.env.PUBLIC_URL ? `${process.env.PUBLIC_URL.replace(/\/+$/, '')}/oauth/callback` : `http://localhost:${port}/oauth/callback`,
       file: path.join(process.cwd(), '.swiggy-auth.json'),
     });
     this.clients = new Map(); // server name -> connected Client (one OAuth sign-in covers every server)

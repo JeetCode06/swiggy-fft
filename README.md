@@ -103,6 +103,17 @@ Optional: `ANTHROPIC_API_KEY` makes the free-text box use Claude for parsing (of
 - Free services sleep after 15 minutes idle; the first visit after that takes about a minute.
 - Groups and "Your dinners" live in the server's memory and a local file, so they reset when Render restarts or redeploys.
 - Live Swiggy sign-in needs the site's address registered as a redirect URI with Swiggy (email builders@swiggy.in). Until then, use live mode on a laptop (above).
+- `PUBLIC_DEPLOY=1` also means only the person running the site can connect Swiggy; visitors never see a sign-in button.
+
+### Switching the public site to live Swiggy data
+
+Once Swiggy confirms `https://group-dine.onrender.com/oauth/callback` is registered:
+
+1. In Render → group-dine → **Environment**: delete `SWIGGY_FAKE_SAMPLES`, add `PUBLIC_URL` = `https://group-dine.onrender.com` and `ADMIN_KEY` = a long random secret (12+ characters). Save; Render redeploys.
+2. Open `https://group-dine.onrender.com/oauth/start`, enter the admin key, and sign in to Swiggy with your phone and OTP.
+3. The header now says "Swiggy connected". Bookings and carts stay simulated unless you also set `ALLOW_LIVE_BOOKING=1` / `ALLOW_LIVE_CART=1`.
+
+The sign-in is kept in a file on the server, so after Render restarts or the service wakes from sleep, repeat step 2. To go back to recorded data, add `SWIGGY_FAKE_SAMPLES` = `test/fixtures/live` again.
 - `PUBLIC_DEPLOY=1` turns on per-network limits for verification codes, new groups and bill scans.
 
 Full browser check (needs Playwright): `node scripts/e2e.cjs https://your-site.onrender.com out/e2e` runs a host and four guests through every step and screenshots each screen.

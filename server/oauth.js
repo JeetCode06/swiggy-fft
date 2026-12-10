@@ -16,6 +16,10 @@ export class FileOAuthProvider {
     } catch {
       this.data = {};
     }
+    // A client registered for a different redirect (say localhost, before PUBLIC_URL was set) can't
+    // finish sign-in here, so start over with a fresh registration.
+    const uris = this.data.client?.redirect_uris;
+    if (Array.isArray(uris) && !uris.includes(redirectUrl)) this.data = {};
   }
   _save() {
     // Tokens are secrets: written to a git-ignored file, never logged.

@@ -1,5 +1,6 @@
 // Swiggy Group Dine: HTTP + SSE server. No framework, Node built-ins only (plus qrcode, MCP SDK).
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import url from 'node:url';
@@ -209,6 +210,13 @@ class HttpError extends Error {
     this.code = code;
   }
 }
+const readRaw = (req, limit) =>
+  new Promise((resolve, reject) => {
+    let d = '';
+    req.on('data', (c) => { d += c; if (d.length > limit) reject(new HttpError(413, 'Body too large')); });
+    req.on('end', () => resolve(d));
+    req.on('error', reject);
+  });
 const readBody = (req, limit = 2e6) =>
   new Promise((resolve, reject) => {
     let d = '';
@@ -925,12 +933,14 @@ async function api(req, res, u) {
 
   // live connection
   if (live) {
-    if ((r = m('GET', /^\/api\/live\/status$/))) return send(res, 200, live.status());
+    if ((r = m('GET', /^\/api\/live\/status$/))) return send(res, 200, { ...live.status(), operatorOnly: PUBLIC });
     if ((r = m('POST', /^\/api\/live\/login$/))) {
+      needOperator(req);
       const out = await live.connect();
       return send(res, 200, out);
     }
     if ((r = m('POST', /^\/api\/live\/logout$/))) {
+      needOperator(req);
       live.logout();
       return send(res, 200, { ok: true });
     }
@@ -967,10 +977,43 @@ function limited(req, u) {
   return list.length > max;
 }
 
+// On the public site only the person running it may connect or disconnect the Swiggy account:
+// they set ADMIN_KEY in Render and sign in at /oauth/start. On a laptop anyone at the keyboard can.
+const PUBLIC = process.env.PUBLIC_DEPLOY === '1';
+function operatorOk(key) {
+  const want = process.env.ADMIN_KEY || '';
+  if (!PUBLIC) return true;
+  if (want.length < 12 || typeof key !== 'string') return false;
+  const a = crypto.createHash('sha256').update(key).digest(), b = crypto.createHash('sha256').update(want).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+function needOperator(req) {
+  if (!operatorOk(req.headers['x-admin-key'])) throw new HttpError(403, 'Only the person running this site can connect Swiggy');
+}
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const startPage = (msg = '') => `<!doctype html><meta name="viewport" content="width=device-width"><title>Connect Swiggy</title>
+<body style="font:16px system-ui;max-width:420px;margin:60px auto;padding:0 20px"><h1 style="font-size:22px">Connect the Swiggy account</h1>
+<p>For the person running this site. Enter the admin key set in Render, then sign in to Swiggy with your phone number.</p>
+${msg ? `<p style="color:#b42318">${msg}</p>` : ''}<form method="post"><input type="password" name="key" autocomplete="current-password" placeholder="Admin key" style="font:inherit;padding:10px;width:100%;box-sizing:border-box" required>
+<button style="font:inherit;margin-top:12px;padding:10px 16px">Continue to Swiggy sign-in</button></form></body>`;
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, `http://${req.headers.host}`);
   try {
     if (limited(req, u)) throw new HttpError(429, 'Too many tries from this network. Wait a few minutes and try again.');
+    if (u.pathname === '/oauth/start' && live) {
+      if (req.method !== 'POST') return send(res, 200, startPage(), 'text/html; charset=utf-8');
+      const key = new URLSearchParams(await readRaw(req, 4096)).get('key');
+      if (!operatorOk(key)) return send(res, 403, startPage(process.env.ADMIN_KEY ? 'That key is wrong.' : 'Set ADMIN_KEY (12+ characters) in Render first.'), 'text/html; charset=utf-8');
+      let out;
+      try { out = await live.connect(); } catch (e) {
+        console.error('Swiggy sign-in could not start:', e.message);
+        const cb = live.provider.redirectUrl;
+        return send(res, 502, startPage(`Swiggy didn't start the sign-in (${esc(e.message.slice(0, 120))}). If this keeps happening, check that Swiggy has registered ${esc(cb)} (email builders@swiggy.in).`), 'text/html; charset=utf-8');
+      }
+      res.writeHead(302, { location: out.needsAuth && out.authUrl ? out.authUrl : '/' });
+      return res.end();
+    }
     if (u.pathname === '/oauth/callback' && live) {
       const code = u.searchParams.get('code');
       if (!code) return send(res, 400, 'Missing code', 'text/plain');
