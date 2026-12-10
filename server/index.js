@@ -402,7 +402,7 @@ function archive(s, status) {
   const perPerson = {};
   for (const p of s.people) {
     if (!p.student) continue;
-    perPerson[p.student.key] = items.filter((i) => !i.shared && i.consumers.some((c) => (typeof c === 'string' ? c : c.id) === p.id)).map((i) => i.name);
+    perPerson[p.student.key] = items.filter((i) => !i.shared && i.consumers.some((c) => (typeof c === 'string' ? c : c.id) === p.id)).map((i) => i.name.replace(/ ×\d+$/, '')); // the dish, not how many
     if (!perPerson[p.student.key].length && s.selectedVenueId) {
       const sel = solve(readyPeople(s), venuePool(s)).ranked.find((r) => r.venue.id === s.selectedVenueId);
       perPerson[p.student.key] = sel?.perPerson.find((x) => x.personId === p.id)?.meal.items.map((i) => i.name) || [];
@@ -422,7 +422,7 @@ function archive(s, status) {
     venueId: venue?.id || s.booking?.venueId || null, venueName: s.booking?.venueName || null, cuisines: venue?.cuisines || [], area: venue?.area || null,
     when: s.booking ? { date: s.booking.dateStr, time: s.booking.displayTime } : s.plan ? { date: s.plan.date, time: s.plan.time } : null,
     members: s.people.filter((p) => p.student).map((p) => ({ key: p.student.key, name: p.name })),
-    dishes: [...new Set(items.filter((i) => !i.shared).map((i) => i.name))],
+    dishes: [...new Set(items.filter((i) => !i.shared).map((i) => i.name.replace(/ ×\d+$/, '')))],
     perPerson,
     mine,
     paidPaise: s.settlement?.paidPaise || 0,
@@ -569,7 +569,10 @@ async function api(req, res, u) {
       const venue = venuePool(s).find((v) => v.id === venueId);
       if (!venue) throw new HttpError(404, 'Unknown venue');
       if (venue.source === 'live') {
-        const list = (await live.slots(venue.id, date, s.liveWhere || undefined)).filter(future);
+        const seen = new Set();
+        const list = (await live.slots(venue.id, date, s.liveWhere || undefined)).filter(future)
+          .filter((x) => x.dateStr === date && !seen.has(x.displayTime) && seen.add(x.displayTime))
+          .sort((a, b) => (a.reservationTime || 0) - (b.reservationTime || 0));
         return send(res, 200, { source: 'live', slots: list.map((x) => ({ ...x, slotId: x.key })) }); // one slotId covers a whole day, so the UI picks by time
       }
       return send(res, 200, { source: 'fixture', slots: fixtureSlots(venueId, date).filter((x) => x.dateStr === date && future(x)) });
@@ -947,9 +950,27 @@ function serveStatic(req, res, u) {
   fs.createReadStream(file).pipe(res);
 }
 
+// A public deployment needs a little protection: per-address limits on the costly or spammable
+// calls (verification codes, new groups, bill scans). Generous for a real group, tight for a script.
+const LIMITS = { 'verify/start': [20, 10 * 60e3], sessions: [20, 10 * 60e3], scan: [12, 10 * 60e3] };
+const hits = new Map();
+function limited(req, u) {
+  if (process.env.PUBLIC_DEPLOY !== '1') return false; // on for the public site (render.yaml), off on a laptop
+  const m = u.pathname.match(/^\/api\/(verify\/start|sessions)$/) || (req.method === 'POST' && u.pathname.match(/^\/api\/sessions\/[a-f0-9]+\/(scan)$/));
+  if (!m || req.method !== 'POST') return false;
+  const [max, win] = LIMITS[m[1]];
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  const key = `${m[1]}:${ip}`, now = Date.now();
+  const list = (hits.get(key) || []).filter((t) => now - t < win);
+  list.push(now); hits.set(key, list);
+  if (hits.size > 5000) for (const [k2, v] of hits) if (!v.some((t) => now - t < 3600e3)) hits.delete(k2);
+  return list.length > max;
+}
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, `http://${req.headers.host}`);
   try {
+    if (limited(req, u)) throw new HttpError(429, 'Too many tries from this network. Wait a few minutes and try again.');
     if (u.pathname === '/oauth/callback' && live) {
       const code = u.searchParams.get('code');
       if (!code) return send(res, 400, 'Missing code', 'text/plain');
@@ -980,6 +1001,6 @@ server.on('error', (e) => {
   process.exit(1);
 });
 server.on('listening', () => {
-  console.log(`Swiggy Group Dine on http://localhost:${port}  (mode: ${MODE}${aiEnabled() ? ', AI parsing on' : ''})`);
+  console.log(`Swiggy Group Dine on http://localhost:${port}  (mode: ${MODE}${process.env.SWIGGY_FAKE_SAMPLES ? ', recorded Swiggy data' : ''}${aiEnabled() ? ', AI parsing on' : ''})`);
 });
 server.listen(port);

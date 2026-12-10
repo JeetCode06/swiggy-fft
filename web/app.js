@@ -89,7 +89,8 @@ function nameField(el, guess, id) {
     else el.querySelector('button').onclick = () => { editing = true; draw(); $('#' + id).focus(); };
   };
   draw();
-  return { get: () => value.trim(), edit: (err) => { editing = true; draw(err); $('#' + id).focus(); } };
+  // typed(): only what the person changed; the server works out the email's name (and a surname initial on clashes) itself.
+  return { get: () => value.trim(), typed: () => (value.trim() && value.trim() !== guess ? value.trim() : ''), edit: (err) => { editing = true; draw(err); $('#' + id).focus(); } };
 }
 
 /** Server tokens live in memory; if the server restarted, ask to verify again. */
@@ -165,7 +166,7 @@ function landing() {
         ${config.mode === 'live' ? `<label class="f">Where?</label><div class="seg wrap" id="locSeg" role="radiogroup" aria-label="Where">${(config.locations || []).map((l) => `<button data-loc="${esc(l.id)}" class="${l.id === config.defaultLocation ? 'on' : ''}" role="radio">Near ${esc(l.label)}</button>`).join('')}<button data-loc="here" role="radio">Near me</button></div><p class="tiny faint" id="whereHelp" style="margin-top:6px"></p>` : ''}
         <button class="btn primary block" id="go" style="margin-top:14px;height:50px" disabled>Start a group</button>
       </div>
-      <p class="tiny faint" style="margin-top:12px">${config.mode === 'live' ? 'Live mode: real Swiggy Dineout restaurants.' : 'Demo mode: six made-up restaurants with full menus.'} Student verification and payments are simulated in this prototype.</p>
+      <p class="tiny faint" style="margin-top:12px">${config.live?.fake ? `Real Swiggy Dineout restaurants near NIT Calicut, with their menus and table times, recorded from Swiggy on ${esc(config.live.recordedOn || '')}. Table times are moved to the days you pick.` : config.mode === 'live' ? 'Live mode: real Swiggy Dineout restaurants.' : 'Demo mode: six made-up restaurants with full menus.'} Student verification and payments are simulated in this prototype.</p>
       <div id="history" style="max-width:460px"></div>
     </div>
     <ol class="how">
@@ -211,7 +212,7 @@ function landing() {
   });
   $('#go').onclick = guard(() => withStudent(async () => {
     if (!nf?.get()) { nf?.edit('Add your name.'); return; }
-    const r = await api('POST', '/sessions', { hostName: nf.get(), title: $('#ht').value, studentToken: token, location: where === 'here' ? config.defaultLocation : where, place: where === 'here' ? place : null, date: plan.date, time: plan.time, again: againId || undefined });
+    const r = await api('POST', '/sessions', { hostName: nf.typed(), title: $('#ht').value, studentToken: token, location: where === 'here' ? config.defaultLocation : where, place: where === 'here' ? place : null, date: plan.date, time: plan.time, again: againId || undefined });
     store.set('tok:' + r.sessionId, r.me.token);
     location.href = '/s/' + r.sessionId;
   }, landing));
@@ -284,7 +285,7 @@ async function joinScreen() {
   verifyBlock($('#verify'), (t, st) => { token = t; $('#jb').disabled = !t; $('#nameBox').innerHTML = ''; nf = t ? nameField($('#nameBox'), st?.name, 'jn') : null; });
   $('#jb').onclick = guard(() => withStudent(async () => {
     let r;
-    try { r = await api('POST', `/sessions/${SID}/join`, { name: nf?.get() || '', studentToken: token }); }
+    try { r = await api('POST', `/sessions/${SID}/join`, { name: nf?.typed() || '', studentToken: token }); }
     catch (e) { if (e.status === 409 || e.status === 400) { nf?.edit(e.message); return; } throw e; }
     store.set('tok:' + SID, r.me.token);
     if (r.rejoined) toast("You're already in this group, so we signed you back in.");
@@ -406,7 +407,8 @@ function bindReceipt() {
 
 function renderSteps() {
   const order = ['gather', 'booked', 'billed', 'settled'];
-  const names = { gather: 'Choose', booked: 'Your dishes', billed: 'Pay', settled: 'Done' };
+  const names = { gather: 'Choose', booked: 'The bill', billed: 'Pay', settled: 'Done' };
+  if (V.archived) { $('#steps').innerHTML = ''; return; } // a finished or cancelled plan has no next step
   const at = order.indexOf(V.stage);
   $('#steps').innerHTML = `<div class="steps" aria-label="Progress">${order.map((k, i) => `${i ? '<span class="sep"></span>' : ''}<span class="s ${i === at ? 'on' : i < at ? 'done' : ''}" ${i === at ? 'aria-current="step"' : ''}><i>${i < at ? '✓' : i + 1}</i>${names[k]}</span>`).join('')}</div>`;
 }
@@ -661,7 +663,7 @@ function renderResults() {
     : ls.state === 'searching' ? '<div class="switch ok"><h3>Finding real restaurants near you…</h3></div>'
     : ls.state === 'menus' ? `<div class="switch ok"><h3>Loading real restaurants: ${ls.done} of ${ls.total} ready</h3><p class="small">Checked ${ls.checked}. Keeping only places with a real menu or a price, so they can be matched to budgets.</p></div>`
     : ls.state === 'error' ? `<div class="switch bad"><h3>Couldn't load real restaurants.</h3><p class="small">${esc(ls.message)} Showing demo restaurants instead.</p></div>`
-    : `<p class="tiny faint">${ls.total} real Dineout restaurants ${esc(ls.where || '')}. ${ls.real} with real menus${ls.noAddress ? ' (add a delivery address in the Swiggy app to get menus)' : ''}; the rest use spend estimated from cost for two.${ls.skipped ? ` Skipped ${ls.skipped} listing${ls.skipped > 1 ? 's' : ''} with no menu or price.` : ''}${V.liveAddress ? ` Dish lists are the ones Swiggy shows for your saved address "${esc(V.liveAddress.label)}"${V.liveAddress.matched ? `, picked because it mentions ${esc(V.liveAddress.matched)}` : ''} (only you see this).` : ''}</p>`;
+    : `<p class="tiny faint">${ls.total} ${config.live?.fake ? 'Dineout restaurants recorded from Swiggy' : 'real Dineout restaurants'} ${esc(ls.where || '')}. ${ls.real} with real menus${ls.noAddress ? ' (add a delivery address in the Swiggy app to get menus)' : ''}; the rest use spend estimated from cost for two.${ls.skipped ? ` Skipped ${ls.skipped} listing${ls.skipped > 1 ? 's' : ''} with no menu or price.` : ''}${V.liveAddress ? ` Dish lists are the ones Swiggy shows for your saved address "${esc(V.liveAddress.label)}"${V.liveAddress.matched ? `, picked because it mentions ${esc(V.liveAddress.matched)}` : ''} (only you see this).` : ''}</p>`;
   if (ls && ['searching', 'menus'].includes(ls.state) && !ranked.length && !rejected.length) { el.innerHTML = liveBanner; return; }
   const crew = (V.crew?.together || [])[0];
   const crewCard = crew ? `<div class="switch compact ok"><h3>You've eaten together before</h3><p class="small">${esc(crew.names.join(', '))} went to ${esc(crew.venueName || 'a restaurant')} on ${esc(new Date(crew.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}${crew.dishes.length ? ` and had ${esc(crew.dishes.slice(0, 3).join(', '))}` : ''}. Places you've been are marked below.</p></div>` : '';
@@ -714,9 +716,10 @@ function openPhotos(venueId, start = 0) {
 }
 
 // ---------------- live availability (free tables, parking) ----------------
-const avail = {}; // venueId -> data | 'loading'
+const avail = {}; // `${venueId}@${plan}` -> data | 'loading'; a new plan date or time asks again
+const akey = (id) => `${id}@${V?.plan?.date || ''} ${V?.plan?.time || ''}`;
 function availHtml(id) {
-  const a = avail[id];
+  const a = avail[akey(id)];
   if (!a) return '';
   if (a === 'loading') return '<span class="tiny faint">Checking free tables…</span>';
   if (a.error) return `<span class="tiny faint">${esc(a.error)}</span>`;
@@ -724,19 +727,19 @@ function availHtml(id) {
   const times = a.atPlan
     ? (Math.abs(a.atPlan.offMin) <= 15 ? `<b style="color:var(--ok)">Table free at ${esc(a.atPlan.time)}</b> <span class="faint">on ${esc(day)}</span>` : `<b>Nearest free table: ${esc(a.atPlan.time)}</b> <span class="faint">on ${esc(day)} (${Math.abs(a.atPlan.offMin) >= 60 ? `${Math.round(Math.abs(a.atPlan.offMin) / 60 * 10) / 10} h` : `${Math.abs(a.atPlan.offMin)} min`} ${a.atPlan.offMin > 0 ? 'later' : 'earlier'})</span>`)
     : a.count ? `<b>Free tables:</b> ${a.next.map(esc).join(', ')}` : `<b>No tables left on ${esc(day)}.</b>`;
-  return `<span class="small">${times}</span>${a.parking === true ? ' <span class="pill plain">Parking</span>' : ''}${a.source === 'live' ? ' <span class="pill ok">Live</span>' : ''}`;
+  return `<span class="small">${times}</span>${a.parking === true ? ' <span class="pill plain">Parking</span>' : ''}${a.source === 'live' ? (config.live?.fake ? ' <span class="pill plain">Recorded</span>' : ' <span class="pill ok">Live</span>') : ''}`;
 }
 let availTimer;
 function loadAvailability(ids) {
-  const todo = ids.filter((id) => !avail[id]);
+  const todo = ids.filter((id) => !avail[akey(id)]);
   if (!todo.length) return;
-  for (const id of todo) avail[id] = 'loading';
+  for (const id of todo) avail[akey(id)] = 'loading';
   clearTimeout(availTimer);
   availTimer = setTimeout(async () => {
     try {
       const r = await api('GET', `/sessions/${SID}/availability?venues=${todo.map(encodeURIComponent).join(',')}`, null, SID);
-      for (const id of todo) avail[id] = r.venues[id] || { error: 'Times unavailable' };
-    } catch { for (const id of todo) avail[id] = { error: 'Times unavailable' }; }
+      for (const id of todo) avail[akey(id)] = r.venues[id] || { error: 'Times unavailable' };
+    } catch { for (const id of todo) avail[akey(id)] = { error: 'Times unavailable' }; }
     for (const el of $$('[data-avail]')) el.innerHTML = availHtml(el.dataset.avail);
   }, 300);
 }
@@ -764,7 +767,7 @@ function renderBook() {
     const allReady = V.readyCount === V.people.length;
     const slot = slotState.slots?.find((s) => String(s.slotId) === String(slotState.slotId));
     el.innerHTML = `<div class="panel"><h2>Book a table at ${esc(v.name)}</h2><p class="small mute">Table for ${V.people.length}.</p>
-      <div class="seg" role="tablist" style="margin-top:14px;max-width:100%;overflow-x:auto">${[0, 1, 2, 3, 4].map((n) => { const d = addDays(today(), n); return `<button role="tab" data-d="${d}" class="${d === slotState.date ? 'on' : ''}" aria-selected="${d === slotState.date}">${dayLabel(d, n)}</button>`; }).join('')}</div>
+      <div class="seg wrap" role="tablist" style="margin-top:14px">${[0, 1, 2, 3, 4, 5, 6].map((n) => { const d = addDays(today(), n); return `<button role="tab" data-d="${d}" class="${d === slotState.date ? 'on' : ''}" aria-selected="${d === slotState.date}">${dayLabel(d, n)}</button>`; }).join('')}</div>
       ${slotState.slots ? (slotState.slots.length ? slotGroups(slotState.slots).map(([g, list]) => `<p class="small mute" style="margin:14px 0 0;font-weight:600">${esc(g)}</p><div class="slots" style="margin-top:8px">${list.map((s) => `<button class="slot ${String(s.slotId) === String(slotState.slotId) ? 'on' : ''}" data-s="${esc(s.slotId)}" ${s.availableInventory <= 0 ? 'disabled aria-label="' + esc(s.displayTime) + ', full"' : ''}>${esc(s.displayTime)}</button>`).join('')}</div>`).join('') : '<p class="mute small" style="margin:14px 0">No tables left this day. Try another day.</p>') : '<p class="faint small" style="margin:14px 0">Finding free tables…</p>'}
       ${allReady ? '' : `<p class="small" style="color:var(--warn)">Waiting for ${V.people.length - V.readyCount} more ${V.people.length - V.readyCount > 1 ? 'people' : 'person'} to choose. You can book once everyone has.</p>`}
       <button class="btn primary block" id="bk" style="height:50px" ${slotState.slotId && allReady ? '' : 'disabled'}>${slot ? `Book for ${V.people.length} at ${esc(slot.displayTime)}` : 'Pick a time'}</button>
@@ -991,7 +994,7 @@ function renderSettle() {
         ${av({ id: p.id, name: name(p.id) }, 's')}
         <div class="who"><b>${esc(name(p.id))}</b>${p.id === me ? ' <span class="faint small">(you)</span>' : ''}
           <div class="tiny mute">${p.discountPaise ? `${rs2(p.totalPaise)} bill share, −${rs2(p.discountPaise)} offer` : p.lines.length ? `${p.lines.length} dish${p.lines.length > 1 ? 'es' : ''}` : ''}</div>
-          ${p.lines.length ? `<details data-k="l-${esc(p.id)}"><summary class="tiny">What they had</summary><div class="tiny mute">${p.lines.map((l) => `<div>${esc(l.name)}${l.sharedWith ? ` <span class="faint">(shared by ${l.sharedWith + 1})</span>` : ''}</div>`).join('')}</div></details>` : ''}</div>
+          ${p.lines.length ? `<details data-k="l-${esc(p.id)}"><summary class="tiny">${p.id === me ? 'What you had' : 'What they had'}</summary><div class="tiny mute">${p.lines.map((l) => `<div>${esc(l.name)}${l.sharedWith ? ` <span class="faint">(shared by ${l.sharedWith + 1})</span>` : ''}</div>`).join('')}</div></details>` : ''}</div>
         <div class="amt"><b class="num">${rs2(p.payPaise)}</b>
           <div class="st">${pay.status === 'nothing' ? '<span class="pill plain">Nothing to pay</span>' : pay.status === 'paid' ? `<span class="pill ok">${pay.coveredBy ? 'Covered by host' : 'Paid'}</span>` : `<span class="pill warn">Due</span>${V.me.isHost && p.id !== me && !V.settlement ? `<button class="btn sm ghost" data-cover="${esc(p.id)}">Cover</button>` : ''}`}</div></div>
       </div>`; }).join('')}</div>
@@ -1059,7 +1062,7 @@ async function renderLiveBox() {
   const box = $('#liveBox');
   try {
     const s = await api('GET', '/live/status');
-    box.innerHTML = s.loggedIn ? '<span class="pill ok">Swiggy connected</span>' : '<button class="btn sm primary" id="lc">Connect Swiggy</button>';
+    box.innerHTML = s.fake ? `<span class="pill plain" title="Real Swiggy data recorded on ${esc(s.recordedOn || '')}">Recorded Swiggy data</span>` : s.loggedIn ? '<span class="pill ok">Swiggy connected</span>' : '<button class="btn sm primary" id="lc">Connect Swiggy</button>';
     const b = $('#lc');
     if (b) b.onclick = guard(async () => { const r = await api('POST', '/live/login'); if (r.needsAuth && r.authUrl) location.href = r.authUrl; else renderLiveBox(); });
   } catch { box.textContent = ''; }

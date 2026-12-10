@@ -96,3 +96,14 @@ Optional: `ANTHROPIC_API_KEY` makes the free-text box use Claude for parsing (of
 - `web/` single-page UI
 - `docs/MCP-FACTS.md` verified facts + open questions
 - `AGENTS.md` project brief for AI coding agents
+## Deploy (public link)
+
+`render.yaml` deploys a free Render web service from this GitHub repo: Render → **New → Blueprint** → pick the repo → **Apply**. It runs on the **real Swiggy data recorded on 9 Dec 2026** (`test/fixtures/live`: real restaurants near NIT Calicut, their menu photos, dish lists and table times, moved to the days you pick), and says so in the header. Bill scanning works there too (offline OCR on the server).
+
+- Free services sleep after 15 minutes idle; the first visit after that takes about a minute.
+- Groups and "Your dinners" live in the server's memory and a local file, so they reset when Render restarts or redeploys.
+- Live Swiggy sign-in needs the site's address registered as a redirect URI with Swiggy (email builders@swiggy.in). Until then, use live mode on a laptop (above).
+- `PUBLIC_DEPLOY=1` turns on per-network limits for verification codes, new groups and bill scans.
+
+Full browser check (needs Playwright): `node scripts/e2e.cjs https://your-site.onrender.com out/e2e` runs a host and four guests through every step and screenshots each screen.
+

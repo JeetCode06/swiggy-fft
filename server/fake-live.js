@@ -16,7 +16,7 @@ export class FakeLive {
     // Cafés whose real menus were recorded, as Dineout would list them.
     this.cafes = this.bridge.map((b, k) => ({ id: `c${k}`, name: b.dineout, cuisine: ['Cafe'], locality: 'Kozhikode', rating: { value: '4.3', count: 0 }, costForTwo: k % 2 ? '₹700 for two' : '', offers: [{ offerTitle: '20% cashback' }] }));
   }
-  status() { return { loggedIn: true, connected: ['dineout', 'food'], bookingEnabled: false, fake: true }; }
+  status() { return { loggedIn: true, connected: ['dineout', 'food'], bookingEnabled: false, fake: true, recordedOn: '9 Dec 2026' }; }
   connect() { return Promise.resolve({ connected: true }); }
   async findRestaurants(query, limit, loc = locationFor()) {
     const list = /cafe/i.test(query) ? this.cafes : this.search.restaurants;
@@ -52,9 +52,12 @@ export class FakeLive {
     const text = this.slotText[id] ?? this.slotText['565298'];
     const first = (text.match(/Slots for (\d{4}-\d{2}-\d{2})/) || [])[1];
     if (!first) return parseSlotsText(text).filter((s) => s.dateStr === date);
-    // Move the recorded day (and its timestamps) to the date asked for, so past-slot filtering is realistic.
+    // Take the recorded first day only, and move it (and its timestamps) to the date asked for,
+    // so past-slot filtering is realistic. (The recording holds more than one day.)
     const shift = Math.round((Date.parse(date + 'T00:00:00Z') - Date.parse(first + 'T00:00:00Z')) / 1000);
-    const moved = text.replaceAll(first, date).replace(/(→|->|=>)\s*(\d{9,})/g, (_, a, n) => `${a}${Number(n) + shift}`);
-    return parseSlotsText(moved).filter((s) => s.dateStr === date);
+    return parseSlotsText(text).filter((s) => s.dateStr === first).map((s) => {
+      const t = s.reservationTime ? Number(s.reservationTime) + shift : s.reservationTime;
+      return { ...s, dateStr: date, reservationTime: t, key: `${date}-${t}` };
+    });
   }
 }
