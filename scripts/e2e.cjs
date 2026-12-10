@@ -48,7 +48,7 @@ const ok = (cond, m) => (cond ? console.log('  ✓', m) : fail(m));
   const email = (first) => `${first ? first.toLowerCase() + '_' : 'b25'}${Date.now() % 1e5}${++k}cs@nitc.ac.in`;
   const verify = async (p, addr) => {
     await p.fill('#vEmail', addr); await p.click('#vSend'); await p.waitForSelector('#vCode');
-    await p.fill('#vCode', (await p.textContent('#verify')).match(/code is (\d{6})/)[1]); await p.click('#vOk'); await p.waitForSelector('.verified');
+    await p.fill('#vCode', (await p.textContent('#verify')).match(/Demo code\s*(\d{6})/)[1]); await p.click('#vOk'); await p.waitForSelector('.verified');
   };
   const prefs = async (p, diet, bud) => {
     await p.click(`#diets [data-k=${diet}]`);
@@ -118,7 +118,7 @@ const ok = (cond, m) => (cond ? console.log('  ✓', m) : fail(m));
   await prefs(g.Siv, 'nonveg', 120); // too low on purpose
   await host.waitForTimeout(1500);
   const res = await text(host, '#results');
-  if (/No place meets/.test(res)) { ok(/could go up to/.test(res), 'nothing fits, and it says what would open a place'); await check(host, 'nothing-fits', '#results'); }
+  if (/No place meets/.test(res)) { ok((await host.locator('#results .fix').count()) >= 1, 'nothing fits, and it shows what would open a place'); await check(host, 'nothing-fits', '#results'); }
   await prefs(g.Siv, 'nonveg', 500);
   await host.waitForTimeout(1500);
   await check(host, 'results', '#results'); await desk.goto(join); await check(desk, 'invite-desktop');
@@ -156,6 +156,8 @@ const ok = (cond, m) => (cond ? console.log('  ✓', m) : fail(m));
 
   // ---------------------------------------------------------------- scan the bill and claim lines
   log('Scan and claim');
+  ok((await host.locator('#scanCam').count()) === 1 && (await host.locator('#scanFile:not([capture])').count()) === 1, 'host can take a photo or pick one from the gallery');
+  await check(host, 'scan', '#bill');
   await host.setInputFiles('#scanFile', BILL);
   await host.waitForSelector('.bline', { timeout: 30000 });
   const lines = await host.locator('.bline').count();
@@ -164,7 +166,7 @@ const ok = (cond, m) => (cond ? console.log('  ✓', m) : fail(m));
   await tap(host, 'Chicken Biryani'); await tap(g.Rahul, 'Chicken Biryani');
   await tap(A, 'Paneer'); await tap(A, 'Fresh Lime'); await tap(host, 'Butter Naan');
   await host.waitForTimeout(800);
-  ok(/Satrajit and Rahul/.test(await text(host, '.bline:has-text("Chicken Biryani") .bl-who')), 'shared biryani shows both names');
+  { const w = await text(host, '.bline:has-text("Chicken Biryani") .bl-who'); ok(/Satrajit/.test(w) && /Rahul/.test(w), `shared biryani shows both names: ${w}`); }
   ok(/everyone/i.test(await text(host, '.bline:has-text("CGST") .bl-who')), 'tax is split between everyone');
   // host fixes a line and adds one the scan missed
   await host.locator('.bline').filter({ hasText: 'Gulab' }).locator('[data-edit]').click();
