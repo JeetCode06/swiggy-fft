@@ -400,41 +400,6 @@ dialog.viewer::backdrop{background:rgba(10,12,18,.75)}
 .av.xs .bdg{width:11px;height:11px;right:-3px;bottom:-3px}
 .av.xs .bdg::after{left:2px;top:.8px;width:2.5px;height:4px}
 
-/* start screen: the four steps as tiny pieces of the app */
-.story{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.story>li{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:12px 12px 14px;display:flex;flex-direction:column;gap:10px;min-width:0}
-.story>li>b{font:700 15px/1.2 var(--display);letter-spacing:-.01em;padding:0 2px}
-.mini{background:var(--surface);border-radius:14px;padding:12px;min-height:118px;display:flex;flex-direction:column;justify-content:center;gap:9px;font-size:12.5px;min-width:0;overflow:hidden}
-.m-link{display:flex;align-items:center;gap:6px;background:var(--paper);border:1px solid var(--line);border-radius:99px;padding:5px 10px;color:var(--ink-2);font-weight:600;min-width:0}
-.m-link span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.m-join{display:flex;align-items:center}
-.m-j{position:relative;display:inline-flex}
-.m-join>*+*{margin-left:-6px}
-.m-join .av{box-shadow:0 0 0 2px var(--surface)}
-.m-j{animation:popin .4s cubic-bezier(.2,.9,.3,1.3) both;animation-delay:calc(.1s + var(--d) * .12s)}
-@keyframes popin{from{transform:scale(.2);opacity:0}to{transform:none;opacity:1}}
-.m-bud{display:flex;align-items:center;gap:6px;color:var(--ink-3)}
-.m-bud b{font-size:26px;line-height:1;color:var(--ink);letter-spacing:-.02em}
-.m-slider{height:6px;border-radius:99px;background:var(--line-2);position:relative}
-.m-slider i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:var(--orange)}
-.m-slider i::after{content:"";position:absolute;right:-7px;top:-4px;width:14px;height:14px;border-radius:50%;background:var(--paper);border:2px solid var(--orange)}
-.m-chips{display:flex;gap:5px;flex-wrap:wrap}
-.m-chips span{display:inline-flex;align-items:center;gap:4px;border:1.5px solid var(--orange);background:var(--orange-wash);color:var(--orange-ink);border-radius:99px;padding:2px 8px;font-weight:700;font-size:11.5px}
-.m-chips .mark{width:11px;height:11px}.m-chips .mark::after{width:5px;height:5px}
-.m-venue{display:flex;justify-content:space-between;align-items:baseline;gap:6px;font-weight:700;color:var(--ink);min-width:0}
-.m-venue span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.m-venue b{font-size:22px;line-height:1;letter-spacing:-.02em}
-.m-ring{display:flex;gap:9px;padding-left:3px}
-.m-ring .av[data-ring]{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--ring)}
-.m-votes{display:flex;align-items:center;gap:5px;color:var(--ok)}
-.m-line{display:flex;align-items:center;gap:3px;background:var(--paper);border-radius:8px;padding:4px 6px;min-width:0}
-.m-line>span:first-child{flex:1;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.m-line .av{flex:none}
-.m-line em{font-style:normal;font-size:11px;font-weight:700;color:var(--ink-2);background:var(--surface);border-radius:99px;padding:0 6px}
-.m-you{display:flex;justify-content:space-between;align-items:baseline;color:var(--orange-ink);font-weight:700}
-.m-you b{font-size:18px;line-height:1}
-@media (min-width:900px){.story{gap:16px}.mini{min-height:140px;font-size:13px}.story>li>b{font-size:16px}}
-
 .democode{margin:8px 0 0;display:inline-flex;gap:8px;align-items:baseline;background:var(--warn-wash);color:var(--warn);border-radius:10px;padding:5px 10px;font-size:13px;font-weight:600}
 .democode b{font-size:17px;letter-spacing:.12em;color:var(--ink)}
 .joinwho{display:flex;align-items:center;gap:12px;margin:18px 0 10px;font-size:15px;color:var(--ink-2)}
@@ -553,14 +518,6 @@ details.fine.dark summary{color:rgba(255,255,255,.65)}
 .chip.sm{height:30px;padding:0 11px;font-size:13px;cursor:default}
 .chip.dashed{border-style:dashed;color:var(--ink-3)}
 @media (max-width:380px){.scanbtns{grid-template-columns:1fr}}
-/* phones: the picture strip sits right under the headline, as a swipeable row */
-@media (max-width:899px){
-  .hero{gap:0}
-  .hero>div:first-child{display:contents}
-  .hero>div>h1{order:0}.hero>div>.lede{order:1;margin-bottom:16px}
-  .hero .story{order:2;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:10px;margin:0 -16px 18px;padding:2px 16px 6px;scrollbar-width:none}
-  .hero .story::-webkit-scrollbar{display:none}
-  .hero .story>li{flex:0 0 156px;scroll-snap-align:start}
-  .hero>div>:not(h1):not(.lede){order:3}
-  .hero .mini{min-height:112px}
-}
+/* start screen: one calm column */
+.hero.solo{grid-template-columns:minmax(0,520px);justify-content:center}
+@media (min-width:900px){.hero.solo{padding:56px 0}.hero.solo h1{max-width:none}}

@@ -49,5 +49,6 @@ export async function scanBill(buffer, mediaType = 'image/jpeg') {
       if (r.lines.length) return { ...r, source: 'claude' };
     } catch { /* fall back to offline OCR */ }
   }
-  return { ...parseBillText(await ocr(buffer)), source: 'ocr' };
+  const text = await ocr(buffer);
+  return { ...parseBillText(text), source: 'ocr', text };
 }

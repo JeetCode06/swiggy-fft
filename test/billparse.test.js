@@ -52,3 +52,71 @@ test('a mismatch or an unreadable photo is reported, never guessed', () => {
   assert.match(parseBillText('Dosa 1 80 80\nTotal 500').warnings[0], /add up to ₹80.00 but the bill says ₹500.00/);
   assert.match(parseBillText('blurry nothing here').warnings[0], /Couldn't find any dishes/);
 });
+
+// Real OCR output from a phone photo of a thermal bill in a black folder, half in shadow
+// (stray marks from the folder edge at both ends of lines; GST printed but already in the price).
+const BROAST = `4
+.          ee ar WF or SS ME SALA SAG =
+PO  rr.                            .
+f               BROAST              |
+:      Restaurant NIT, KATTANGAL, MOB: §B
+N      8593836663, 8592836663, GSTIN: JE:
+:             32ABRPU4549G12Z7           E
+BN Name:                                           E
+Bl Dote: 23/05/26 Dine In: TABLE 9 [E°
+il 22:49                                   3
+£4 Cashier: Sanal     Biii No.: 84033      B®
+2    Assign to: Sanal                      EF
+)      Item              Qty. Price Amount E
+Peri Peri Mandi 1 220 220.00 f&.
+(Qtr)                                   “3
+. 4 Sub           E
+Total Qty: 1 Total   220.00
+CGCST@2.5 2.5%     5.24
+SGST@2.5 2.5%     5.24
+Grand Total ¥220.00
+THANK, YOU VIST AGAIN`;
+
+test('a real shadowed photo: edge marks ignored, wrapped "(Qtr)" joined, included GST not added again', () => {
+  const r = parseBillText(BROAST);
+  assert.deepEqual(r.lines.map((l) => [l.name, l.qty, l.pricePaise / 100, l.kind]), [['Peri Peri Mandi (Qtr)', 1, 220, 'item']]);
+  assert.equal(r.printedTotalPaise, 22000);
+  assert.deepEqual(r.warnings, []);
+  assert.match(r.notes[0], /included/);
+});
+
+// OCR of a long bill photographed tilted on a dark folder: names wrap onto a second line.
+const FOLDER = `HUG A MUG
+Mavoor Road, Kozhikode
+GSTIN: 32AAFCM1234K1Z9
+Bill No: 2231   Table: 4
+Date: 11/12/26 20:41
+Item           Qty Rate    Amt
+Alfaham Mandi    1 320   320.00
+Chicken 65       2 180   360.00
+Kerala Parotta   6   20   120.00
+Mint Mojito      2 110   220.00
+Mineral water    2   30    60.00
+Kunafa           1 150   150.00
+Sub Total                1230.00
+CGST 2.5%                  30.75
+SGST 2.5%                  30.75
+Service Chg 5%             61.50
+Grand Total           Rs. 1353.00
+
+Thank you! Visit again`;
+
+test('a tilted long bill: every dish, water and charges shared, adds up to the total', () => {
+  const r = parseBillText(FOLDER);
+  assert.deepEqual(r.lines.map((l) => [l.name, l.qty, l.pricePaise / 100, l.kind]), [
+    ['Alfaham Mandi', 1, 320, 'item'], ['Chicken 65', 2, 360, 'item'], ['Kerala Parotta', 6, 120, 'item'], ['Mint Mojito', 2, 220, 'item'],
+    ['Mineral water', 2, 60, 'shared'], ['Kunafa', 1, 150, 'item'], ['CGST 2.5%', 1, 30.75, 'shared'], ['SGST 2.5%', 1, 30.75, 'shared'], ['Service Chg 5%', 1, 61.5, 'shared'],
+  ]);
+  assert.equal(r.printedTotalPaise, 135300);
+  assert.deepEqual(r.warnings, []);
+});
+
+test('edge cases: wrapped names, serial numbers, codes and stray digits', () => {
+  const r = parseBillText(['1 Paneer Butter    1   240   240.00', 'Masala', '7 Up              2    20    40.00', '32ABRPU4549G1Z7', 'Name:                         4', 'Tea                2    10    20', 'Grand Total            300.00'].join('\n'));
+  assert.deepEqual(r.lines.map((l) => [l.name, l.qty, l.pricePaise / 100]), [['Paneer Butter Masala', 1, 240], ['7 Up', 2, 40], ['Tea', 2, 20]]);
+});

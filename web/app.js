@@ -1,3 +1,4 @@
+import { preparePhoto } from './photo.js';
 // Group Dine UI (no framework). All user-supplied text goes through esc().
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -182,37 +183,9 @@ async function historyPage() {
   if (saved?.studentToken) show(saved.studentToken); else ask();
 }
 
-/** Start screen: the four steps drawn as tiny pieces of the app, not described. */
-function storyStrip() {
-  const ppl = [{ id: 'a1', name: 'Satrajit' }, { id: 'b2', name: 'Anwesha' }, { id: 'c3', name: 'Rahul' }, { id: 'd4', name: 'Meera' }, { id: 'e5', name: 'Siv' }];
-  const f = (i) => av(ppl[i], 'xs');
-  return `<ol class="story" aria-label="How it works">
-    <li><div class="mini">
-        <div class="m-link">${ic('link', 14)}<span>groupdine/join/7f2a</span></div>
-        <div class="m-join">${ppl.slice(0, 4).map((p, i) => `<span class="m-j" style="--d:${i}">${av(p, 's')}<i class="bdg"></i></span>`).join('')}<span class="av s more">+1</span></div>
-      </div><b>Send one link</b></li>
-    <li><div class="mini">
-        <div class="m-bud"><b class="num">₹450</b>${ic('lock', 13)}</div>
-        <div class="m-slider"><i style="width:38%"></i></div>
-        <div class="m-chips"><span><i class="mark veg"></i>Veg</span><span>Biryani</span></div>
-      </div><b>Everyone sets a limit</b></li>
-    <li><div class="mini">
-        <div class="m-venue"><span>Gelato Cafe</span><b class="num">92%</b></div>
-        <div class="m-ring">${ppl.slice(0, 4).map((p) => `<span class="av xs" data-ring style="background:${colorFor(p.id)};--ring:var(--ok)">${p.name[0]}</span>`).join('')}</div>
-        <div class="m-votes">${ic('up', 13)}${faces(ppl.slice(0, 3), { size: 'xs' })}</div>
-      </div><b>Pick what fits all</b></li>
-    <li><div class="mini">
-        <div class="m-line"><span>Biryani ×2</span>${f(0)}${f(2)}</div>
-        <div class="m-line"><span>Lime soda</span>${f(1)}</div>
-        <div class="m-line all"><span>Tax</span><em>all</em></div>
-        <div class="m-you"><span>Yours</span><b class="num">₹212</b></div>
-      </div><b>Scan, tap, pay</b></li>
-  </ol>`;
-}
-
 function landing() {
   app.innerHTML = `
-  <section class="hero">
+  <section class="hero solo">
     <div>
       <h1>Eat out as a student group, for less.</h1>
       <p class="lede">One link. A table that fits every budget. Everyone pays for what they ate.</p>
@@ -228,7 +201,6 @@ function landing() {
       <p class="tiny faint" style="margin-top:12px" title="${config.live?.fake ? `Real Swiggy Dineout restaurants near NIT Calicut, recorded on ${esc(config.live.recordedOn || '')}. Table times move to the days you pick.` : ''}">Prototype: student check and payments are simulated.</p>
       <div id="history" style="max-width:460px"></div>
     </div>
-    ${storyStrip()}
   </section>`;
   let token = null, where = config.defaultLocation, place = null;
   const againId = new URLSearchParams(location.search).get('again');
@@ -879,21 +851,6 @@ let scanState = { busy: false, error: '' };
 let lineEdit = null; // id of the line the host is editing, or 'new'
 const nameOf = (id) => V.people.find((p) => p.id === id)?.name || 'Someone';
 
-/** Shrink and sharpen the photo in the browser before it's sent: smaller upload, better OCR. */
-async function preparePhoto(file) {
-  const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error("That file isn't a photo")); i.src = URL.createObjectURL(file); });
-  const scale = Math.min(1, 2000 / Math.max(img.width, img.height));
-  const c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-  const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
-  const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
-  let lo = 255, hi = 0;
-  for (let k = 0; k < px.length; k += 4) { const y = 0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]; px[k] = px[k + 1] = px[k + 2] = y; if (y < lo) lo = y; if (y > hi) hi = y; }
-  const span = Math.max(1, hi - lo); // stretch contrast so faded thermal paper reads better
-  for (let k = 0; k < px.length; k += 4) { const y = Math.min(255, Math.max(0, ((px[k] - lo) / span) * 255)); px[k] = px[k + 1] = px[k + 2] = y; }
-  g.putImageData(d, 0, 0);
-  return c.toDataURL('image/jpeg', 0.88);
-}
-
 function shareOf(id) {
   const all = V.people.map((p) => p.id);
   let t = 0;
@@ -910,7 +867,7 @@ function renderBill() {
   if (!lines.length) {
     const art = `<div class="billart ${scanState.busy ? 'reading' : ''}" aria-hidden="true"><div class="paper"><i></i><i></i><i></i><i class="s"></i><i class="t"></i></div>${scanState.busy ? '<span class="beam"></span>' : ''}</div>`;
     el.innerHTML = isHost
-      ? `<div class="panel scanbox">${art}<h2>${scanState.busy ? 'Reading the bill…' : 'Scan the bill'}</h2>
+      ? `<div class="panel scanbox">${art}<h2>${scanState.busy ? 'Reading the bill…' : 'Scan the bill'}</h2>${scanState.busy ? '<p class="small mute" style="margin-top:4px">Up to half a minute</p>' : ''}
           <div class="scanbtns">
             <label class="btn primary scanbtn ${scanState.busy ? 'busy' : ''}">${ic('camera', 20)} Take photo<input id="scanCam" type="file" accept="image/*" capture="environment" hidden ${scanState.busy ? 'disabled' : ''}></label>
             <label class="btn scanbtn ${scanState.busy ? 'busy' : ''}">${ic('image', 20)} From gallery<input id="scanFile" type="file" accept="image/*" hidden ${scanState.busy ? 'disabled' : ''}></label>
@@ -953,6 +910,7 @@ function renderBill() {
   el.innerHTML = `<div class="panel">
       <div class="row between"><h2>Tap what you had</h2>${isHost ? `<span class="rescan">Rescan <label class="iconbtn" title="Take a new photo">${ic('camera')}<input id="scanCam" type="file" accept="image/*" capture="environment" hidden></label><label class="iconbtn" title="Choose from gallery">${ic('image')}<input id="scanFile" type="file" accept="image/*" hidden></label></span>` : ''}</div>
       ${(V.scan?.warnings || []).length && isHost ? `<div class="switch compact warn" style="margin-top:10px">${V.scan.warnings.map((w) => `<p class="small">${esc(w)}</p>`).join('')}</div>` : ''}
+      ${(V.scan?.notes || []).map((n) => `<p class="small row" style="color:var(--ok);gap:6px;margin-top:8px">${ic('check', 14)}${esc(n)}</p>`).join('')}
       <div class="mytotal">${av(meP || { id: me, name: '?' }, 's')}<span class="lbl">Your part so far</span><b class="num">${rs2(mineTotal)}</b></div>
       <div class="blines">${lines.map(row).join('')}</div>
       ${isHost ? (lineEdit === 'new' ? lineForm(null) : '<button class="btn sm" id="addLine" style="margin-top:10px">Add a line the scan missed</button>') : ''}

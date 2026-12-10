@@ -788,7 +788,7 @@ async function api(req, res, u) {
         try { r = await scanBill(Buffer.from(m[2], 'base64'), m[1]); } catch (e) { throw new HttpError(e.status || 502, e.status ? e.message : `Couldn't read that photo (${e.message.slice(0, 80)}). Try again, or type the bill in`); }
         if (!r.lines.length) throw new HttpError(422, r.warnings[0]);
         s.lines = r.lines.slice(0, 80).map(lineFrom);
-        s.scan = { source: r.source, printedTotalPaise: r.printedTotalPaise, adjustPaise: r.adjustPaise, warnings: r.warnings, at: Date.now() };
+        s.scan = { source: r.source, printedTotalPaise: r.printedTotalPaise, adjustPaise: r.adjustPaise, warnings: r.warnings, notes: r.notes || [], at: Date.now() };
         for (const p of s.people) p.orderDone = false;
       } else if (action === 'line') {
         needHost(s, req);
