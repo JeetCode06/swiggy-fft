@@ -14,12 +14,12 @@ const ZAATAR = {
   roundOff: 0.5, discount: 0, subtotal: 3450, total: '3,622.00', taxIncluded: false,
 };
 
-test('a vision-model reading becomes lines: water and tax shared, round-off kept, adds up', () => {
+test('a vision-model reading becomes lines: water shared, tax shared by what each had, round-off kept, adds up', () => {
   const r = fromStructured(ZAATAR);
   assert.deepEqual(r.lines.map((l) => [l.name, l.qty, l.pricePaise / 100, l.kind]), [
     ['Waves Of Zaatar Platter', 1, 1990, 'item'], ['Bone Marrow', 1, 590, 'item'], ['Creamy Butter Garlic Prawns', 1, 570, 'item'],
     ['Packaged Drinking Water', 1, 20, 'shared'], ['Choco Gravity', 1, 160, 'item'], ['Tender Pudding', 1, 120, 'item'],
-    ['SGST 2.5%', 1, 85.75, 'shared'], ['CGST 2.5%', 1, 85.75, 'shared'],
+    ['SGST 2.5%', 1, 85.75, 'tax'], ['CGST 2.5%', 1, 85.75, 'tax'],
   ]);
   assert.equal(r.adjustPaise, 50);
   assert.equal(r.printedTotalPaise, 362200);

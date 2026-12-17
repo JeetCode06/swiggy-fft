@@ -11,7 +11,6 @@ const TOTAL = /\b(grand\s*total|net\s*(amount|total|payable|amt)|total\s*(amount
 const SUBTOTAL = /\b(sub\s*-?\s*total|item\s*total|food\s*total|gross\s*(amount|total)?|total\s*before)\b/i;
 const ADJUST = /\b(discount|disc\b|less\b|coupon|offer|promo|round(ed)?\s*(off|of)|roundoff|r\/o)\b/i;
 // Shared by everyone, evenly: taxes and charges, and water.
-const SHARED = /\b(c\s*gst|s\s*gst|i\s*gst|u\s*gst|gst|vat|cess|tax|service\s*(charge|chg|tax)|s\.?\s*c\.?\b|packing|packaging|parcel|container|water|mineral|bisleri|aquafina|kinley)\b/i;
 const HEADER = /^\s*(item|items|description|particulars|qty|quantity|rate|price|amount|amt)(\s+(item|items|description|particulars|qty|quantity|rate|price|amount|amt|value))+\s*$/i;
 
 const money = (s) => {
@@ -44,6 +43,12 @@ function cleanEdges(raw) {
 // GSTIN, FSSAI and other codes mixing letters and digits are never dishes.
 const CODE = /\b(?=[a-z\d]*\d)(?=[a-z\d]*[a-z])[a-z\d]{8,}\b/i;
 const QTYLINE = /\btotal\s*(qty|quantity|items?)\b|\bno\.?\s*of\s*items\b|\bitems?\s*:/i;
+// Tax and charges are shared in proportion to what each person ate, never tapped like a dish.
+const CHARGE = /\b(c\s*gst|s\s*gst|i\s*gst|u\s*gst|gst|vat|cess|tax|service\s*(charge|chg|tax)|s\.?\s*c\.?\b|packing|packaging|parcel|container)\b/i;
+// Water is had by the whole table, so it is split evenly between everyone.
+const WATER = /\b(water|mineral|bisleri|aquafina|kinley)\b/i;
+/** 'tax' (shared by what each person had), 'shared' (split evenly) or 'item' (tapped by whoever had it). */
+export const lineKind = (name, pct = /\d\s*%/.test(name)) => (WATER.test(name) ? 'shared' : CHARGE.test(name) || pct ? 'tax' : 'item');
 const TAXNAME = /\b(c\s*gst|s\s*gst|i\s*gst|u\s*gst|gst|vat|cess|tax)\b/i;
 const NOTNAME = /\b(sub|total|qty|quantity|thank|thanks|visit|again|amount|amt|item|items|rate|price|tax|gst|bill|cash|card|upi|paid|change|balance|signature|customer|name)\b/i;
 const VARIANT = /^(\(.{1,24}\)?|(half|full|qtr|quarter|large|small|medium|regular|plate|pcs?|piece|boneless|dry|gravy)\b.{0,16})$/i;
@@ -61,7 +66,7 @@ export function parseBillText(text) {
     if (!m) {
       const words = tidy(line);
       const wrapped = /^[a-z][a-z'&-]*( [a-z][a-z'&-]*){0,2}$/i.test(words) && words.length <= 22 && !NOTNAME.test(words);
-      if (last && (VARIANT.test(line) || wrapped) && !TOTAL.test(line) && !SUBTOTAL.test(line) && !SKIP.test(line) && !HEADER.test(line)) { last.name = `${last.name} ${titleCase(words)}`.slice(0, 60); if (SHARED.test(last.name)) last.kind = 'shared'; } // "Packaged Drinking / Water"
+      if (last && (VARIANT.test(line) || wrapped) && !TOTAL.test(line) && !SUBTOTAL.test(line) && !SKIP.test(line) && !HEADER.test(line)) { last.name = `${last.name} ${titleCase(words)}`.slice(0, 60); last.kind = lineKind(last.name); } // "Packaged Drinking / Water"
       last = null; continue;
     }
     const numText = m[1].replace(/\s/g, '');
@@ -92,12 +97,12 @@ export function parseBillText(text) {
     const junk = name.replace(/[a-z\d\s.%@()&/+'-]/gi, '').length;
     if (letters < 2 || !(/[a-z]{3}/i.test(name) || /^\d{1,2} [a-z]{2}$/i.test(name)) || junk > letters * 0.3) { skipped.push(raw.trim()); continue; } // "7 Up" is a drink
     const pct = /\d\s*%/.test(name); // "CGST 2.5%", "Service Chg 5%", even when OCR smudges the letters
-    const l = { name: name.slice(0, 60), qty, pricePaise: paise(amount), kind: SHARED.test(name) || pct ? 'shared' : 'item', tax: TAXNAME.test(name) || (pct && !/serv|svc|chg|charge/i.test(name)) };
+    const l = { name: name.slice(0, 60), qty, pricePaise: paise(amount), kind: lineKind(name, pct), tax: TAXNAME.test(name) || (pct && !/serv|svc|chg|charge/i.test(name)) };
     lines.push(l);
     if (l.kind === 'item') last = l;
   }
   // Some bills print GST for information only: the dishes already include it, so the total equals the dishes.
-  const taxes = lines.filter((l) => l.kind === 'shared' && l.tax);
+  const taxes = lines.filter((l) => l.kind === 'tax' && l.tax);
   if (taxes.length) {
     const all = lines.reduce((t, l) => t + l.pricePaise, 0) + adjustPaise;
     const noTax = all - taxes.reduce((t, l) => t + l.pricePaise, 0);
@@ -128,13 +133,13 @@ export function fromStructured(o) {
     const name = nm(it?.name), amount = num(it?.amount);
     if (!name || amount <= 0) continue;
     const qty = Math.min(50, Math.max(1, Math.round(num(it?.qty)) || 1));
-    lines.push({ name, qty, pricePaise: paise(amount), kind: SHARED.test(name) ? 'shared' : 'item' });
+    lines.push({ name, qty, pricePaise: paise(amount), kind: lineKind(name) });
   }
   const taxes = [];
   for (const c of Array.isArray(o?.charges) ? o.charges : []) {
     const name = nm(c?.name), amount = num(c?.amount);
     if (!name || amount <= 0) continue;
-    const l = { name, qty: 1, pricePaise: paise(amount), kind: 'shared' };
+    const l = { name, qty: 1, pricePaise: paise(amount), kind: WATER.test(name) ? 'shared' : 'tax' };
     lines.push(l);
     if (TAXNAME.test(name) || (/\d\s*%/.test(name) && !/serv|svc|chg|charge/i.test(name))) taxes.push(l);
   }

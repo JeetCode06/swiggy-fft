@@ -8,6 +8,7 @@ import QRCode from 'qrcode';
 import { VENUES, fixtureSlots } from '../src/data/fixtures.js';
 import { solve, switchReport, bestMealForPerson } from '../src/shared/solver.js';
 import { computeRewards } from '../src/shared/rewards.js';
+import { lineKind } from '../src/shared/billparse.js';
 import { toPaise, TAX_RATE, DIETS, CUISINES, CRAVINGS } from '../src/shared/model.js';
 import { DISHES } from '../src/shared/catalog.js';
 import { parsePrefs, aiEnabled } from './ai.js';
@@ -361,7 +362,10 @@ const lineFrom = (l, k) => {
   if (!name) throw new HttpError(400, 'Every line needs a name');
   if (!(pricePaise >= 100) || pricePaise > toPaise(100000)) throw new HttpError(400, `"${name}" needs an amount between ₹1 and ₹1,00,000`);
   if (qty < 1 || qty > 50) throw new HttpError(400, 'Quantity must be 1 to 50');
-  return { id: l.id || rid(3), name, qty, pricePaise, kind: l.kind === 'shared' ? 'shared' : 'item', tax: /\b(c\s*gst|s\s*gst|i\s*gst|gst|vat|cess|tax|service)\b/i.test(name), everyone: l.kind === 'shared' || !!l.everyone, claims: [] };
+  // 'tax': tax and charges, shared by what each person had (never tapped). 'shared': split evenly (water).
+  // 'item': a dish, tapped by whoever had it. A line marked shared that is really a tax becomes 'tax'.
+  const kind = l.kind === 'tax' || (l.kind === 'shared' && lineKind(name) === 'tax') ? 'tax' : l.kind === 'shared' ? 'shared' : 'item';
+  return { id: l.id || rid(3), name, qty, pricePaise, kind, everyone: kind === 'shared' || (kind === 'item' && !!l.everyone), claims: [] };
 };
 
 // ---------- votes: "works for me" / "not for me" ----------
@@ -797,6 +801,7 @@ async function api(req, res, u) {
           const l = s.lines.find((x) => x.id === b.id);
           if (!l) throw new HttpError(404, 'That line is gone');
           const next = lineFrom({ ...l, ...b, kind: b.kind || l.kind, pricePaise: 'price' in b ? undefined : l.pricePaise, price: b.price }, 0);
+          if (next.kind !== l.kind) Object.assign(l, { everyone: next.everyone, claims: next.kind === 'item' ? l.claims : [] });
           Object.assign(l, { name: next.name, qty: next.qty, pricePaise: next.pricePaise, kind: next.kind });
         } else {
           if (s.lines.length >= 80) throw new HttpError(409, 'That is a long bill. Split equally instead');
@@ -810,6 +815,7 @@ async function api(req, res, u) {
         // claim: your own name on a line (anyone), someone else's (host), or "everyone"/"clear"
         const l = s.lines.find((x) => x.id === b.lineId);
         if (!l) throw new HttpError(404, 'That line is gone');
+        if (l.kind === 'tax') throw new HttpError(400, 'Tax and charges are shared by what each person had, so nobody taps them');
         const who = b.personId || me.id;
         if (who !== me.id && !me.isHost) throw new HttpError(403, 'Only the host can put someone else\'s name on a line');
         if (!s.people.some((p) => p.id === who)) throw new HttpError(404, 'Not in this group');
@@ -846,7 +852,10 @@ async function api(req, res, u) {
       if (!(billTotalPaise > 0) || billTotalPaise > toPaise(500000)) throw new HttpError(400, 'Enter the total printed on the restaurant\'s bill');
       const everyoneIds = s.people.map((p) => p.id);
       const present = new Set(everyoneIds);
-      const lines = s.lines || [];
+      // Tax and charge lines never become dishes: the bill total minus the dishes (so tax, service, round-off,
+      // discounts) is shared in proportion to each person's food by computeSplit.
+      const charges = (s.lines || []).filter((l) => l.kind === 'tax');
+      const lines = (s.lines || []).filter((l) => l.kind !== 'tax');
       const unclaimed = lines.filter((l) => !l.everyone && !l.claims.some((id) => present.has(id)));
       if (mode === 'items') {
         if (!lines.length) throw new HttpError(400, 'Scan the bill (or type it in) first, or split equally');
@@ -873,8 +882,9 @@ async function api(req, res, u) {
         settlement = computeSettlement({ people, items: mode === 'equal' ? [] : items, mode, taxRate: TAX_RATE, billTotalPaise, billToPayPaise: pricing.billToPayPaise });
       } catch (e) { throw new HttpError(400, e.message); }
       const subtotal = items.reduce((t, i) => t + i.pricePaise, 0);
+      const expected = subtotal + charges.reduce((t, l) => t + l.pricePaise, 0) + (s.scan?.adjustPaise || 0);
       const checks = [];
-      if (mode === 'items' && Math.abs(billTotalPaise - subtotal) > 100) checks.push(billTotalPaise > subtotal ? `The total is ${inr(billTotalPaise - subtotal)} more than the bill's lines. It's shared in proportion to what each person had.` : `The total is ${inr(subtotal - billTotalPaise)} less than the bill's lines (a discount?), so everyone's share is a little lower.`);
+      if (mode === 'items' && Math.abs(billTotalPaise - expected) > 100) checks.push(billTotalPaise > expected ? `The total is ${inr(billTotalPaise - expected)} more than the bill's lines. It's shared in proportion to what each person had.` : `The total is ${inr(expected - billTotalPaise)} less than the bill's lines (a discount?), so everyone's share is a little lower.`);
       if (mode === 'items' && unclaimed.length) checks.push(`Nobody claimed ${unclaimed.map((l) => l.name).join(', ')}, so ${unclaimed.length > 1 ? 'they were' : 'it was'} split between everyone.`);
       const nothing = settlement.perPerson.filter((p) => p.payPaise === 0).map((p) => p.name);
       if (nothing.length) checks.push(`${nothing.join(', ')} had nothing on the bill, so ${nothing.length > 1 ? 'they pay' : 'pays'} nothing.`);

@@ -160,14 +160,15 @@ const ok = (cond, m) => (cond ? console.log('  ✓', m) : fail(m));
   await check(host, 'scan', '#bill');
   await host.setInputFiles('#scanFile', BILL);
   await host.waitForSelector('.bline', { timeout: 30000 });
-  const lines = await host.locator('.bline').count();
-  ok(lines === 9, `bill photo became ${lines} lines`);
+  const lines = await host.locator('.bline').count(), taxes = await host.locator('.taxbox .taxl').count();
+  ok(lines === 6 && taxes === 3, `bill photo became ${lines} dishes and ${taxes} tax lines`);
   const tap = async (p, name) => { await p.waitForSelector('.bline'); await p.locator('.bline').filter({ hasText: name }).first().locator('[data-claim]').click(); await p.waitForTimeout(300); };
   await tap(host, 'Chicken Biryani'); await tap(g.Rahul, 'Chicken Biryani');
   await tap(A, 'Paneer'); await tap(A, 'Fresh Lime'); await tap(host, 'Butter Naan');
   await host.waitForTimeout(800);
   { const w = await text(host, '.bline:has-text("Chicken Biryani") .bl-who'); ok(/Satrajit/.test(w) && /Rahul/.test(w), `shared biryani shows both names: ${w}`); }
-  ok(/everyone/i.test(await text(host, '.bline:has-text("CGST") .bl-who')), 'tax is split between everyone');
+  ok(/CGST/.test(await text(host, '.taxbox')) && (await host.locator('.taxbox [data-claim]').count()) === 0, 'tax sits apart and nobody taps it');
+  ok(/Everyone/.test(await text(host, '.bline:has-text("Mineral") .bl-who')), 'water is split between everyone');
   // host fixes a line and adds one the scan missed
   await host.locator('.bline').filter({ hasText: 'Gulab' }).locator('[data-edit]').click();
   await host.fill('#lfPrice', '150'); await host.click('#lfSave'); await host.waitForTimeout(500);

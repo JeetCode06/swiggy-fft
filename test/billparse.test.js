@@ -31,9 +31,9 @@ test('a photographed bill becomes dishes, shared charges and a total', () => {
     ['Fresh Lime Soda', 3, 240, 'item'],
     ['Mineral water', 2, 60, 'shared'],
     ['Gulab Jamun', 2, 140, 'item'],
-    ['CGST 2.5%', 1, 34.5, 'shared'],
-    ['SGST 2.5%', 1, 34.5, 'shared'],
-    ['Service Charge 5%', 1, 69, 'shared'],
+    ['CGST 2.5%', 1, 34.5, 'tax'],
+    ['SGST 2.5%', 1, 34.5, 'tax'],
+    ['Service Charge 5%', 1, 69, 'tax'],
   ]);
   assert.equal(r.printedTotalPaise, 151800);
   assert.equal(r.subtotalPaise, 138000);
@@ -106,11 +106,11 @@ Grand Total           Rs. 1353.00
 
 Thank you! Visit again`;
 
-test('a tilted long bill: every dish, water and charges shared, adds up to the total', () => {
+test('a tilted long bill: every dish, water shared, charges by what each had, adds up to the total', () => {
   const r = parseBillText(FOLDER);
   assert.deepEqual(r.lines.map((l) => [l.name, l.qty, l.pricePaise / 100, l.kind]), [
     ['Alfaham Mandi', 1, 320, 'item'], ['Chicken 65', 2, 360, 'item'], ['Kerala Parotta', 6, 120, 'item'], ['Mint Mojito', 2, 220, 'item'],
-    ['Mineral water', 2, 60, 'shared'], ['Kunafa', 1, 150, 'item'], ['CGST 2.5%', 1, 30.75, 'shared'], ['SGST 2.5%', 1, 30.75, 'shared'], ['Service Chg 5%', 1, 61.5, 'shared'],
+    ['Mineral water', 2, 60, 'shared'], ['Kunafa', 1, 150, 'item'], ['CGST 2.5%', 1, 30.75, 'tax'], ['SGST 2.5%', 1, 30.75, 'tax'], ['Service Chg 5%', 1, 61.5, 'tax'],
   ]);
   assert.equal(r.printedTotalPaise, 135300);
   assert.deepEqual(r.warnings, []);
@@ -161,7 +161,7 @@ test('a bill on a menu: six dishes, water shared, "85.7%" read as 85.75, round-o
   const r = parseBillText(ZAATAR_OCR);
   assert.deepEqual(r.lines.map((l) => [l.name, l.pricePaise / 100, l.kind]), [
     ['Waves Of Zaatar Platter', 1990, 'item'], ['Bone Marrow', 590, 'item'], ['Creamy Butter Garlic Prawns', 570, 'item'], ['Packaged Drinking Water', 20, 'shared'],
-    ['Choco Gravity', 160, 'item'], ['Tender Pudding', 120, 'item'], ['SGST 2.5%', 85.75, 'shared'], ['CGST 2.5%', 85.75, 'shared'],
+    ['Choco Gravity', 160, 'item'], ['Tender Pudding', 120, 'item'], ['SGST 2.5%', 85.75, 'tax'], ['CGST 2.5%', 85.75, 'tax'],
   ]);
   assert.equal(r.adjustPaise, 50);
   assert.equal(r.printedTotalPaise, 362200);

@@ -521,3 +521,7 @@ details.fine.dark summary{color:rgba(255,255,255,.65)}
 /* start screen: one calm column */
 .hero.solo{grid-template-columns:minmax(0,520px);justify-content:center}
 @media (min-width:900px){.hero.solo{padding:56px 0}.hero.solo h1{max-width:none}}
+
+/* tax and charges: not tapped, shared by what each person had */
+.taxbox{margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--surface)}
+.taxl{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink-2);margin-top:6px}

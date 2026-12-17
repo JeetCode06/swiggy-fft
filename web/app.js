@@ -851,11 +851,15 @@ let scanState = { busy: false, error: '' };
 let lineEdit = null; // id of the line the host is editing, or 'new'
 const nameOf = (id) => V.people.find((p) => p.id === id)?.name || 'Someone';
 
+const isTax = (l) => l.kind === 'tax';
+/** Someone's part so far, the way the split works it out: their dishes, plus tax and charges in proportion to them. */
 function shareOf(id) {
-  const all = V.people.map((p) => p.id);
-  let t = 0;
-  for (const l of V.lines) { const who = l.everyone ? all : l.claims; if (who.includes(id)) t += l.pricePaise / who.length; }
-  return Math.round(t);
+  const all = V.people.map((p) => p.id), dishes = (V.lines || []).filter((l) => !isTax(l));
+  let food = 0;
+  for (const l of dishes) { const who = l.everyone ? all : l.claims; if (who.includes(id)) food += l.pricePaise / who.length; }
+  const dishSum = dishes.reduce((t, l) => t + l.pricePaise, 0);
+  const total = V.scan?.printedTotalPaise || (V.lines || []).reduce((t, l) => t + l.pricePaise, 0) + (V.scan?.adjustPaise || 0);
+  return Math.round(food + (dishSum ? ((total - dishSum) * food) / dishSum : 0));
 }
 
 function renderBill() {
@@ -886,7 +890,8 @@ function renderBill() {
     return;
   }
   const all = V.people.map((p) => p.id);
-  const unclaimed = lines.filter((l) => !l.everyone && !l.claims.length);
+  const unclaimed = lines.filter((l) => !isTax(l) && !l.everyone && !l.claims.length);
+  const taxes = lines.filter(isTax), taxSum = taxes.reduce((t, l) => t + l.pricePaise, 0);
   const sum = lines.reduce((t, l) => t + l.pricePaise, 0) + (V.scan?.adjustPaise || 0);
   const printed = V.scan?.printedTotalPaise;
   const mineTotal = shareOf(me);
@@ -898,7 +903,7 @@ function renderBill() {
       <div class="bl-top"><div class="grow"><b>${esc(l.name)}</b>${l.qty > 1 ? ` <span class="mute">×${l.qty}</span>` : ''}</div><b class="num">${rs2(l.pricePaise)}</b></div>
       <div class="bl-who small">${l.everyone ? `${faces(V.people, { max: 5, size: 'xs' })}<span class="pill plain">Everyone</span><span class="mute">${rs2(Math.round(per))} each</span>` : who.length ? `${who.map((id) => V.people.find((p) => p.id === id)).filter(Boolean).map((p) => `<span class="wc">${av(p, 'xs')}${esc(p.name)}</span>`).join('')}${who.length > 1 ? `<span class="mute">${rs2(Math.round(per))} each</span>` : ''}` : '<span class="wc nobody"><span class="av xs unk">?</span>Nobody yet</span>'}</div>
       <div class="bl-acts">
-        ${l.tax && l.everyone ? '' : `<button class="btn sm ${mine && !l.everyone ? 'on-like' : ''}" data-claim="${esc(l.id)}" aria-pressed="${mine && !l.everyone}">${mine && !l.everyone ? '✓ Mine' : l.everyone ? 'I didn\'t have this' : 'Mine'}</button>`}
+        ${`<button class="btn sm ${mine && !l.everyone ? 'on-like' : ''}" data-claim="${esc(l.id)}" aria-pressed="${mine && !l.everyone}">${mine && !l.everyone ? '✓ Mine' : l.everyone ? 'I didn\'t have this' : 'Mine'}</button>`}
         ${!l.everyone ? `<button class="btn sm ghost" data-every="${esc(l.id)}">Everyone</button>` : ''}
         ${isHost ? `<button class="btn sm ghost" data-assign="${esc(l.id)}">Names</button><button class="btn sm ghost" data-edit="${esc(l.id)}" aria-label="Edit ${esc(l.name)}">Edit</button>` : ''}
       </div>
@@ -912,7 +917,12 @@ function renderBill() {
       ${(V.scan?.warnings || []).length && isHost ? `<div class="switch compact warn" style="margin-top:10px">${V.scan.warnings.map((w) => `<p class="small">${esc(w)}</p>`).join('')}</div>` : ''}
       ${(V.scan?.notes || []).map((n) => `<p class="small row" style="color:var(--ok);gap:6px;margin-top:8px">${ic('check', 14)}${esc(n)}</p>`).join('')}
       <div class="mytotal">${av(meP || { id: me, name: '?' }, 's')}<span class="lbl">Your part so far</span><b class="num">${rs2(mineTotal)}</b></div>
-      <div class="blines">${lines.map(row).join('')}</div>
+      <div class="blines">${lines.filter((l) => !isTax(l)).map(row).join('')}</div>
+      ${taxes.length ? `<div class="taxbox">
+        <div class="row between"><b>Tax and charges</b><b class="num">${rs2(taxSum)}</b></div>
+        ${taxes.map((l) => (isHost && lineEdit === l.id ? lineForm(l) : `<div class="taxl"><span class="grow">${esc(l.name)}</span><span class="num">${rs2(l.pricePaise)}</span>${isHost ? `<button class="linkbtn" data-edit="${esc(l.id)}" aria-label="Edit ${esc(l.name)}">Edit</button>` : ''}</div>`)).join('')}
+        <p class="tiny mute row" style="gap:6px;margin-top:6px">${ic('users', 14)}Shared in proportion to what each person had</p>
+      </div>` : ''}
       ${isHost ? (lineEdit === 'new' ? lineForm(null) : '<button class="btn sm" id="addLine" style="margin-top:10px">Add a line the scan missed</button>') : ''}
       <div style="margin-top:14px">${meP?.orderDone ? `<p class="small" style="color:var(--ok)"><b>✓ You're done.</b> <button class="linkbtn" id="oUndo">I missed something</button></p>` : '<button class="btn block" id="oFin" style="height:46px">That\'s everything I had</button>'}</div>
     </div>
@@ -934,7 +944,7 @@ let openAssign = null;
 function lineForm(l) {
   return `<div class="lineform"><div class="row" style="gap:8px;flex-wrap:nowrap"><input id="lfName" type="text" maxlength="60" placeholder="Dish or charge" value="${esc(l?.name || '')}" list="billMenu"><input id="lfQty" type="number" min="1" max="50" step="1" value="${l?.qty || 1}" style="width:70px" aria-label="Quantity"></div>
     <datalist id="billMenu">${(V.menuForBill || []).map((m) => `<option value="${esc(m.name)}">`).join('')}</datalist>
-    <div class="row" style="gap:8px;margin-top:8px;flex-wrap:nowrap"><input id="lfPrice" type="number" inputmode="decimal" min="1" step="0.01" placeholder="Amount on the bill (₹)" value="${l ? l.pricePaise / 100 : ''}"><label class="small row" style="gap:6px;white-space:nowrap"><input id="lfShared" type="checkbox" ${l?.kind === 'shared' ? 'checked' : ''}> Everyone</label></div>
+    <div class="row" style="gap:8px;margin-top:8px;flex-wrap:nowrap"><input id="lfPrice" type="number" inputmode="decimal" min="1" step="0.01" placeholder="Amount on the bill (₹)" value="${l ? l.pricePaise / 100 : ''}"><select id="lfKind" aria-label="What kind of line" style="width:auto"><option value="item" ${!l || l.kind === 'item' ? 'selected' : ''}>Dish</option><option value="shared" ${l?.kind === 'shared' ? 'selected' : ''}>Everyone equally</option><option value="tax" ${l?.kind === 'tax' ? 'selected' : ''}>Tax or charge</option></select></div>
     <div class="row" style="gap:8px;margin-top:8px"><button class="btn sm primary" id="lfSave">${l ? 'Save' : 'Add line'}</button><button class="btn sm ghost" id="lfCancel">Cancel</button>${l ? `<button class="btn sm ghost" id="lfDel" style="color:var(--bad);margin-left:auto">Remove line</button>` : ''}</div>
     <p class="small" id="lfErr" style="color:var(--bad)"></p></div>`;
 }
@@ -956,7 +966,7 @@ function bindBill() {
   if ($('#lfCancel')) $('#lfCancel').onclick = () => { lineEdit = null; renderBill(); };
   if ($('#lfName')) $('#lfName').oninput = () => { const m = (V.menuForBill || []).find((x) => x.name.toLowerCase() === $('#lfName').value.trim().toLowerCase()); if (m && !$('#lfPrice').value) $('#lfPrice').value = m.price * (Number($('#lfQty').value) || 1); };
   if ($('#lfSave')) $('#lfSave').onclick = guard(async () => {
-    const body = { name: $('#lfName').value, qty: Number($('#lfQty').value) || 1, price: Number($('#lfPrice').value), kind: $('#lfShared').checked ? 'shared' : 'item' };
+    const body = { name: $('#lfName').value, qty: Number($('#lfQty').value) || 1, price: Number($('#lfPrice').value), kind: $('#lfKind').value };
     if (lineEdit && lineEdit !== 'new') body.id = lineEdit;
     try { V = await api('POST', `/sessions/${SID}/line`, body, SID); } catch (e) { $('#lfErr').textContent = e.message; return; }
     lineEdit = lineEdit === 'new' ? 'new' : null; render(); if (lineEdit === 'new') $('#lfName')?.focus();
@@ -975,7 +985,7 @@ function bindBill() {
   for (const b of $$('[data-sm]', el)) b.onclick = () => { splitDraft.mode = b.dataset.sm; renderBill(); };
   if ($('#bSplit')) $('#bSplit').onclick = guard(async () => {
     const btn = $('#bSplit'), err = $('#bErr');
-    const unclaimed = V.lines.filter((l) => !l.everyone && !l.claims.length);
+    const unclaimed = V.lines.filter((l) => !isTax(l) && !l.everyone && !l.claims.length);
     const force = splitDraft.mode === 'items' && unclaimed.length > 0;
     if (force && btn.dataset.armed !== '1') { btn.dataset.armed = '1'; btn.textContent = 'Split anyway'; err.textContent = `Nobody tapped ${andList(unclaimed.map((l) => l.name).slice(0, 3))}${unclaimed.length > 3 ? ' and more' : ''}. Splitting anyway shares ${unclaimed.length > 1 ? 'them' : 'it'} between everyone.`; return; }
     const total = splitDraft.total || (V.scan?.printedTotalPaise ? V.scan.printedTotalPaise / 100 : '');

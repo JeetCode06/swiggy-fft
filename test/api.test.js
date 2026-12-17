@@ -275,7 +275,7 @@ test('the plan: host sets date and time; picks wait for everyone; names stay dis
   assert.match(v.notice.text, /moved the plan/);
 });
 
-test('after the meal: scan the bill, claim lines, tax split evenly, nobody pays a negative amount', async () => {
+test('after the meal: scan the bill, claim lines, water split evenly, tax by what each had, nobody pays a negative amount', async () => {
   const c = await call('POST', '/api/sessions', { hostName: 'Host', studentToken: await student() });
   const sid = c.j.sessionId, H = c.j.me;
   const A = (await call('POST', `/api/sessions/${sid}/join`, { name: 'Asha', studentToken: await student() })).j.me;
@@ -299,7 +299,9 @@ test('after the meal: scan the bill, claim lines, tax split evenly, nobody pays 
   assert.equal(v.scan.printedTotalPaise, 151800);
   const L = (n) => v.lines.find((l) => l.name.toLowerCase().startsWith(n));
   assert.equal(L('chicken biryani').qty, 2);
-  assert.ok(L('cgst').everyone && L('service').everyone && L('mineral').everyone, 'taxes, service and water are split between everyone');
+  assert.ok(L('mineral').everyone, 'water is split between everyone');
+  assert.ok(['cgst', 'sgst', 'service'].every((n) => L(n).kind === 'tax' && !L(n).everyone), 'taxes and service are tax lines, not dishes');
+  assert.equal((await call('POST', `/api/sessions/${sid}/claim`, { lineId: L('cgst').id }, A.token)).status, 400, 'nobody taps a tax line');
   const claim = (who, n, extra = {}) => call('POST', `/api/sessions/${sid}/claim`, { lineId: L(n).id, ...extra }, who.token);
   await claim(H, 'chicken biryani'); await claim(A, 'chicken biryani'); // shared by two
   await claim(A, 'paneer'); await claim(H, 'butter naan'); await claim(A, 'fresh lime'); await claim(H, 'gulab');
@@ -308,8 +310,12 @@ test('after the meal: scan the bill, claim lines, tax split evenly, nobody pays 
   v = (await call('POST', `/api/sessions/${sid}/bill`, {}, H.token)).j; // total defaults to the printed one
   assert.equal(v.bill.billTotalPaise, 151800);
   const pp = Object.fromEntries(v.bill.settlement.perPerson.map((p) => [p.id, p]));
-  // Zoe pays only her even part of water, taxes and service: (60 + 34.5 + 34.5 + 69) / 3 = 66
-  assert.equal(pp[Z.id].payPaise + pp[Z.id].discountPaise, 6600);
+  // Zoe had only her even part of the water (60 / 3 = 20), so she pays tax and service on ₹20 of food, not a third of it.
+  const st = v.bill.settlement, foodAll = st.perPerson.reduce((t, p) => t + p.foodPaise, 0);
+  assert.equal(pp[Z.id].foodPaise, 2000);
+  assert.equal(st.extrasPaise, 151800 - foodAll, 'tax, service and the rest are what the dishes leave');
+  for (const p of st.perPerson) assert.ok(Math.abs(p.extrasPaise - (st.extrasPaise * p.foodPaise) / foodAll) <= 1, `${p.name}'s tax is in proportion to their food`);
+  assert.ok(pp[Z.id].extrasPaise < 300, 'not an equal third of ₹138 tax and service');
   assert.ok(Object.values(pp).every((p) => p.payPaise >= 0));
   assert.equal(v.bill.settlement.payTotalPaise, v.bill.settlement.billToPayPaise);
   // the host can reopen before anyone pays; names stay
@@ -404,4 +410,37 @@ test('history keeps what each person paid, saved and ate; plan again; past dinne
   const notMine = await call('POST', '/api/sessions', { hostName: 'X', studentToken: await student(), again: sid });
   v = (await call('GET', `/api/sessions/${notMine.j.sessionId}`, null, notMine.j.me.token)).j;
   assert.equal(v.again, null, "can't read someone else's history through plan again");
+});
+
+test('tax is shared by what each person ate, not equally (the four-friends bill)', async () => {
+  // Fries ₹350 shared by three, pizza and pasta ₹225 each, dosa ₹90, biriyani ₹400 = ₹1,290;
+  // CGST ₹64.50 + SGST ₹64.50 = ₹129, a flat 10%, so the total is ₹1,419.
+  const c = await call('POST', '/api/sessions', { hostName: 'Anwesha', studentToken: await student() });
+  const sid = c.j.sessionId, An = c.j.me;
+  const Ri = (await call('POST', `/api/sessions/${sid}/join`, { name: 'Riya', studentToken: await student() })).j.me;
+  const Ah = (await call('POST', `/api/sessions/${sid}/join`, { name: 'Ahan', studentToken: await student() })).j.me;
+  const Po = (await call('POST', `/api/sessions/${sid}/join`, { name: 'Poorna', studentToken: await student() })).j.me;
+  for (const m of [An, Ri, Ah, Po]) await call('PUT', `/api/sessions/${sid}/me`, { budget: 900, diet: 'nonveg' }, m.token);
+  let v = (await call('GET', `/api/sessions/${sid}`, null, An.token)).j;
+  const vid = v.solution.ranked[0].venue.id;
+  await call('POST', `/api/sessions/${sid}/select`, { venueId: vid }, An.token);
+  const day = new Date(Date.now() + 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const slot = (await call('GET', `/api/sessions/${sid}/slots?venueId=${vid}&date=${day}`, null, An.token)).j.slots.find((x) => x.availableInventory > 0);
+  await call('POST', `/api/sessions/${sid}/book`, { confirm: true, slotId: slot.slotId, date: day }, An.token);
+  for (const [name, price, kind] of [['French Fries', 350], ['Pizza', 225], ['Pasta', 225], ['Masala Dosa', 90], ['Biriyani', 400], ['CGST 2.5%', 64.5, 'shared'], ['SGST 2.5%', 64.5, 'tax']]) {
+    v = (await call('POST', `/api/sessions/${sid}/line`, { name, price, qty: 1, kind: kind || 'item' }, An.token)).j;
+  }
+  const L = (n) => v.lines.find((l) => l.name.startsWith(n));
+  assert.equal(L('CGST').kind, 'tax', 'a GST line typed as "everyone" still counts as tax');
+  const claim = (m, n) => call('POST', `/api/sessions/${sid}/claim`, { lineId: L(n).id }, m.token);
+  for (const m of [An, Ri, Ah]) await claim(m, 'French Fries');
+  await claim(An, 'Pizza'); await claim(Ri, 'Pasta'); await claim(Ah, 'Masala Dosa'); await claim(Po, 'Biriyani');
+  v = (await call('POST', `/api/sessions/${sid}/bill`, { billTotal: 1419 }, An.token)).j;
+  const st = v.bill.settlement, by = Object.fromEntries(st.perPerson.map((p) => [p.name, p]));
+  assert.equal(st.extrasPaise, 12900);
+  // 10% of each person's food: ₹34.17, ₹34.17, ₹20.67, ₹40.00 (to the paisa, adding back to exactly ₹129)
+  for (const [n, tax] of [['Anwesha', 3417], ['Riya', 3417], ['Ahan', 2067], ['Poorna', 4000]]) assert.ok(Math.abs(by[n].extrasPaise - tax) <= 1, `${n} tax ${by[n].extrasPaise}`);
+  assert.equal(st.perPerson.reduce((t, p) => t + p.extrasPaise, 0), 12900);
+  assert.equal(st.perPerson.reduce((t, p) => t + p.totalPaise, 0), 141900);
+  assert.deepEqual(v.bill.checks, [], 'the lines add up, so no warnings');
 });
