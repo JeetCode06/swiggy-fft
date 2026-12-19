@@ -192,3 +192,16 @@ test('avoids still all count: "not spicy" and "not sweet" both have to hold', ()
   assert.equal(b.satisfied.length + b.missed.length, 2);
   assert.ok(b.meal.items.every((i) => !/biryani|65|tikka|jamun/i.test(i.name)) || b.missed.length > 0);
 });
+
+test('a wish is met by the dish itself, not by a lookalike, a mood word or the restaurant name', () => {
+  const it = (name, price, category, extra = {}) => ({ id: name, name, price, diet: 'veg', category, isMeal: ['main', 'rice'].includes(category), cuisine: 'North Indian', tags: [], jain: false, ...extra });
+  const venue = { id: 'x', name: 'Roti & Shake House', cuisines: ['North Indian'], source: 'fixture', menu: [it('Dal Fry', 150, 'main'), it('Butter Naan', 40, 'bread'), it('Oreo Shake', 120, 'drink'), it('Veg Pulao', 160, 'rice', { cuisine: 'Biryani' })] };
+  const miss = (want) => bestMealForPerson(P('a', 'Asha', 500, 'veg', { wants: [want] }), venue).missed.length === 1;
+  assert.ok(miss('Butter Roti'), 'a Butter Naan is not a Butter Roti');
+  assert.ok(miss('Chocolate Shake'), 'an Oreo Shake is not a Chocolate Shake');
+  assert.ok(miss('Veg Biryani'), 'a pulao filed under Biryani is not a biryani');
+  assert.ok(miss('Roti'), 'the restaurant name does not count when its menu is known');
+  assert.ok(!miss('Naan'));
+  const meal = bestMealForPerson(P('b', 'Bilal', 500, 'veg', { wants: ['Dal Fry'] }), venue).meal.items.map((i) => i.name);
+  assert.ok(meal.includes('Butter Naan'), 'a curry comes with bread');
+});

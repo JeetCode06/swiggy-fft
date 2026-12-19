@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { solve } from '../src/shared/solver.js';
+import { solve, dishNameMatches } from '../src/shared/solver.js';
 import { DEMO_CATALOG } from '../src/data/demo-catalog.js';
 import { DISHES, CUISINES, CRAVINGS } from '../src/shared/catalog.js';
 
@@ -29,8 +29,11 @@ test('demo restaurants are clearly made up and well formed', () => {
   assert.ok(DEMO_CATALOG.length >= 25);
 });
 
-test('every dish in the picker has a demo place that serves it', () => {
-  const missing = DISHES.filter((d) => !topFits([P('a', 800, 'nonveg', { wants: [d] })]));
+test('every dish in the picker has a demo place that serves it, and the plan puts that dish on the plate', () => {
+  const missing = DISHES.filter((d) => {
+    const t = solve([P('a', 800, 'nonveg', { wants: [d] })], DEMO_CATALOG).ranked[0];
+    return !t || t.perPerson[0].sat < 0.99 || !t.perPerson[0].meal.items.some((i) => dishNameMatches(d, i.name));
+  });
   assert.deepEqual(missing, []);
 });
 

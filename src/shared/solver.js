@@ -6,7 +6,7 @@
 // The solver is deliberately NOT an LLM. Prices and constraints must be exact, so the model is
 // used only to parse free text into these structures and to explain the result (server/ai.js).
 
-import { cuisineMatches, moodsFor } from './catalog.js';
+import { cuisineMatches, moodsFor, DISHES, CRAVINGS, DISHY_CUISINES } from './catalog.js';
 import { TAX_RATE, dietAllows, mainAllows, norm, fmtRupees, DIETS } from './model.js';
 
 const PREF_WEIGHT = { want: 4, cuisine: 2, craving: 1.5, avoid: 1.5 };
@@ -35,7 +35,7 @@ function metBy(p, items, venue) {
   const hits = p.values.filter((w) =>
     p.kind === 'cuisine' ? (venue.cuisines || []).some((c) => cuisineMatches(w, c)) || real.some((i) => i.cuisine && cuisineMatches(w, i.cuisine))
       : p.kind === 'craving' ? real.some((i) => moodsOf(i).includes(w))
-        : wantMatches(w, null, venue) || real.some((i) => wantMatches(w, i, venue)));
+        : real.length ? real.some((i) => wantMatches(w, i, venue)) : wantMatches(w, null, venue));
   return hits.length ? { ...p, label: hits.join(' + ') } : p;
 }
 
@@ -53,17 +53,24 @@ export function dishNameMatches(want, name) {
   return tokens.length > 0 && tokens.every((t) => hay.includes(t));
 }
 
+// Words people pick as a "dish" that are really a kind of food ("desserts", "seafood"): no dish is named that,
+// so they match by a dish's cuisine, section or mood instead.
+const GENERIC = new Set([...DISHY_CUISINES, ...CRAVINGS.map((c) => canon(c))].filter((w) => !DISHES.some((d) => canon(d).includes(w))));
+
+/**
+ * Does a dish answer a wish? The dish's own name decides: "Butter Roti" is not a Butter Naan, and
+ * "Chocolate Shake" is not an Oreo Shake just because both are chocolatey. Without an item, the
+ * restaurant's name stands in (a "Biryani House" with no menu online probably has biryani).
+ */
 function wantMatches(want, item, venue) {
   const nw = canon(want);
   if (!nw) return false;
-  if (canon(venue.name).includes(nw)) return true;
-  if (item) {
-    const hay = canon([item.name, item.cuisine, ...moodsOf(item)].join(' '));
-    if (hay.includes(nw)) return true;
-    const tokens = nw.split(' ').filter((t) => t.length > 2);
-    if (tokens.length && tokens.every((t) => hay.includes(t))) return true;
-  }
-  return false;
+  if (!item) return canon(venue.name).includes(nw);
+  const name = canon(item.name);
+  if (name.includes(nw)) return true;
+  const tokens = nw.split(' ').filter((t) => t.length > 2);
+  if (tokens.length && tokens.every((t) => name.includes(t))) return true;
+  return GENERIC.has(nw) && canon([item.cuisine, item.section, ...moodsOf(item)].filter(Boolean).join(' ')).includes(nw);
 }
 
 // Moods a dish fits: tags the menu gave it, plus what its name and section say ("Chilli Chicken" is spicy).
@@ -86,8 +93,8 @@ function prefSatisfied(pref, items, venue, estimated) {
     return !items.some((i) => moodsOf(i).includes(pref.values[0]));
   }
   // want
-  if (pref.values.some((w) => wantMatches(w, null, venue))) return true;
-  return !estimated && items.some((i) => pref.values.some((w) => wantMatches(w, i, venue)));
+  if (estimated || !(venue.menu || []).length) return pref.values.some((w) => wantMatches(w, null, venue));
+  return items.some((i) => pref.values.some((w) => wantMatches(w, i, venue)));
 }
 
 function scoreMeal(prefs, items, venue, estimated) {
@@ -110,6 +117,9 @@ function scoreMeal(prefs, items, venue, estimated) {
   }
   return { score, satisfied, missed, unknown };
 }
+
+// Dishes that are a meal on their own, so a side of bread only rounds them out if it answers a wish.
+const COMPLETE = /pizza|burger|sandwich|roll|wrap|dosa|idli|uttapam|momo|noodle|chow mein|pasta|alfredo|lasagna|spaghetti|thali|meals|sadya|shawarma|taco|burrito|quesadilla|maggi|frankie|bhature|parotta|pav|puttu|appam|idiyappam|sizzler|steak|salad|sushi|roll|ramen|pad thai|laksa|bowl|bibimbap|hot dog|pongal|upma|poha|khichdi|kuboos|pathiri|omelette|toast|thukpa|litti|baati|vada/i;
 
 /** Best individual meal for one person at one venue, or an infeasible reason. */
 export function bestMealForPerson(person, venue) {
@@ -158,7 +168,7 @@ export function bestMealForPerson(person, venue) {
 
   // Check each dish against each wish once (a bit per wish), then combine bits for every meal.
   // Same result as scoreMeal on each combination, without re-matching text ~20,000 times on a big menu.
-  const venueHit = prefs.reduce((m, p, k) => m | ((p.kind === 'cuisine' && (venue.cuisines || []).some((c) => p.values.some((w) => cuisineMatches(w, c)))) || (p.kind === 'want' && p.values.some((w) => wantMatches(w, null, venue))) ? 1 << k : 0), 0);
+  const venueHit = prefs.reduce((m, p, k) => m | ((p.kind === 'cuisine' && (venue.cuisines || []).some((c) => p.values.some((w) => cuisineMatches(w, c)))) ? 1 << k : 0), 0);
   const bits = new Map();
   for (const i of [...anchors, ...sides, ...extras]) {
     if (bits.has(i)) continue;
@@ -194,6 +204,7 @@ export function bestMealForPerson(person, venue) {
   let best = null;
   const candidates = [];
   for (const a of anchors) {
+    const wantsBread = a.category === 'main' && !COMPLETE.test(a.name); // naan goes with a curry, not with a pizza or a biryani
     for (const s of [null, ...sides]) {
       for (const e of [null, ...extras]) {
         const subtotal = a.price + (s ? s.price : 0) + (e ? e.price : 0);
@@ -202,7 +213,7 @@ export function bestMealForPerson(person, venue) {
         const items = s ? (e ? [a, s, e] : [a, s]) : e ? [a, e] : [a];
         const { score, satisfied, missed } = scoreOf(items);
         // Tie-break: prefer spending a bit less, and prefer fuller meals slightly.
-        const tie = -(cost / budget) * 0.1 + items.length * 0.02;
+        const tie = -(cost / budget) * 0.1 + (items.length - (s && s.category === 'bread' && !wantsBread ? 1 : 0)) * 0.02;
         const total = score + tie;
         const cand = { total, score, items, subtotal, cost, satisfied, missed };
         candidates.push(cand);
