@@ -156,9 +156,17 @@ export function bestMealForPerson(person, venue) {
     });
     bits.set(i, { hit, bad });
   }
+  // Many meals share the same hit pattern, so the score and the satisfied/missed lists are worked out once per pattern.
+  const byMask = new Map();
   const scoreOf = (items) => {
     let hit = venueHit, bad = 0;
     for (const i of items) { const b = bits.get(i); hit |= b.hit; bad |= b.bad; }
+    const key = bad ? `${hit}:${bad}` : hit;
+    let r = byMask.get(key);
+    if (!r) { r = scoreMask(hit, bad); byMask.set(key, r); }
+    return r;
+  };
+  const scoreMask = (hit, bad) => {
     let score = 0;
     const satisfied = [], missed = [];
     prefs.forEach((p, k) => {
@@ -173,10 +181,10 @@ export function bestMealForPerson(person, venue) {
   for (const a of anchors) {
     for (const s of [null, ...sides]) {
       for (const e of [null, ...extras]) {
-        const items = [a, s, e].filter(Boolean);
-        const subtotal = items.reduce((t, i) => t + i.price, 0);
+        const subtotal = a.price + (s ? s.price : 0) + (e ? e.price : 0);
         const cost = withTax(subtotal);
         if (cost > budget) continue;
+        const items = s ? (e ? [a, s, e] : [a, s]) : e ? [a, e] : [a];
         const { score, satisfied, missed } = scoreOf(items);
         // Tie-break: prefer spending a bit less, and prefer fuller meals slightly.
         const tie = -(cost / budget) * 0.1 + items.length * 0.02;
@@ -301,6 +309,7 @@ export function evaluateVenue(people, venue) {
     costForTwo: venue.costForTwo,
     distance: venue.distance,
     source: venue.source,
+    demo: !!venue.demo,
     menuSource: venue.menu && venue.menu.length ? 'structured' : 'estimated',
     menuStatus: venue.menuStatus,
     offers: venue.offers || [],

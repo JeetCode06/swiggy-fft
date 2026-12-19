@@ -6,6 +6,7 @@ import path from 'node:path';
 import url from 'node:url';
 import QRCode from 'qrcode';
 import { VENUES, fixtureSlots } from '../src/data/fixtures.js';
+import { DEMO_CATALOG } from '../src/data/demo-catalog.js';
 import { solve, switchReport, bestMealForPerson } from '../src/shared/solver.js';
 import { computeRewards } from '../src/shared/rewards.js';
 import { lineKind } from '../src/shared/billparse.js';
@@ -256,7 +257,11 @@ function solveCached(people, pool) {
   }
   return r;
 }
-const venuePool = (s) => (MODE === 'live' && (s.liveVenues || []).length ? s.liveVenues : MODE === 'live' && s.liveStatus && s.liveStatus.state !== 'error' ? [] : VENUES);
+// Made-up demo restaurants fill the gaps next to recorded Swiggy data, so any dish a judge picks has somewhere to go.
+// On by default with recorded data only; DEMO_FILL=0 turns it off, DEMO_FILL=1 turns it on elsewhere.
+const DEMO_FILL = process.env.DEMO_FILL ? process.env.DEMO_FILL !== '0' : MODE === 'live' && !!process.env.SWIGGY_FAKE_SAMPLES;
+const withDemo = (list) => (DEMO_FILL ? [...list, ...DEMO_CATALOG.filter((d) => !list.some((v) => v.id === d.id))] : list);
+const venuePool = (s) => (MODE === 'live' && (s.liveVenues || []).length ? withDemo(s.liveVenues) : MODE === 'live' && s.liveStatus && s.liveStatus.state !== 'error' ? [] : VENUES);
 const ready = (p) => Number.isFinite(p.budget) && p.budget > 0 && !!p.diet;
 const readyPeople = (s) => s.people.filter(ready);
 const inr = (paise) => `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -307,8 +312,9 @@ function view(s, req) {
     selectedVenueId: s.selectedVenueId,
     selected,
     liveStatus: s.liveStatus || null,
+    demoPlaces: MODE === 'live' && DEMO_FILL && (s.liveVenues || []).length ? DEMO_CATALOG.length : 0,
     liveAddress: me?.isHost ? s.liveAddress || null : null, // the host's own address label; never shown to guests
-    dishNames: [...new Set(venuePool(s).flatMap((v) => (v.menu || []).map((i) => i.name)))].slice(0, 400),
+    dishNames: [...new Set(venuePool(s).flatMap((v) => (v.menu || []).map((i) => i.name)))].slice(0, 1000),
     switch: s.switch,
     booking: s.booking,
     bill: s.bill,
@@ -516,7 +522,7 @@ async function api(req, res, u) {
   let r;
 
   if ((r = m('GET', /^\/api\/config$/)))
-    return send(res, 200, { locations: Object.values(LOCATIONS).map((l) => ({ id: l.id, label: l.label })), defaultLocation: live ? DEFAULT_LOCATION : null, mode: MODE, ai: aiEnabled(), live: live?.status() || null, cuisines: CUISINES, cravings: CRAVINGS, diets: DIETS, taxRate: TAX_RATE, dishNames: [...new Set([...DISHES, ...VENUES.flatMap((v) => v.menu.map((i) => i.name))])] });
+    return send(res, 200, { locations: Object.values(LOCATIONS).map((l) => ({ id: l.id, label: l.label })), defaultLocation: live ? DEFAULT_LOCATION : null, mode: MODE, ai: aiEnabled(), live: live?.status() || null, cuisines: CUISINES, cravings: CRAVINGS, diets: DIETS, taxRate: TAX_RATE, dishNames: [...new Set([...DISHES, ...VENUES.flatMap((v) => v.menu.map((i) => i.name)), ...(DEMO_FILL ? DEMO_CATALOG.flatMap((v) => v.menu.map((i) => i.name)) : [])])] });
 
   if ((r = m('GET', /^\/api\/qr$/))) {
     const text = u.searchParams.get('text') || '';
@@ -527,7 +533,7 @@ async function api(req, res, u) {
 
   if ((r = m('POST', /^\/api\/parse$/))) {
     const b = await readBody(req);
-    const names = [...new Set([...DISHES, ...VENUES.flatMap((v) => v.menu.map((i) => i.name))])];
+    const names = [...new Set([...DISHES, ...VENUES.flatMap((v) => v.menu.map((i) => i.name)), ...(DEMO_FILL ? DEMO_CATALOG.flatMap((v) => v.menu.map((i) => i.name)) : [])])];
     return send(res, 200, await parsePrefs(String(b.text || '').slice(0, 400), names));
   }
 

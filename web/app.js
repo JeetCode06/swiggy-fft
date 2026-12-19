@@ -677,7 +677,8 @@ function renderSwitch() {
   if (b) b.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/select`, { venueId: b.dataset.pick }, SID); render(); });
 }
 
-const menuBadge = (v) => v.source === 'fixture' ? '<span class="sim">demo menu</span>'
+const menuBadge = (v) => v.demo ? '<span class="sim demo-tag" title="A made-up restaurant with a made-up menu, here so every dish has somewhere to go. Its table booking is simulated.">Demo restaurant</span>'
+  : v.source === 'fixture' ? '<span class="sim">demo menu</span>'
   : v.menuSource === 'structured' ? '<span class="pill ok" title="Dishes and prices from this restaurant\'s Swiggy delivery menu">Real menu</span>'
   : v.menuStatus === 'pending' ? '<span class="sim">loading menu…</span>' : '<span class="sim" title="No matching Swiggy menu found">spend estimated</span>';
 const dishList = () => [...new Set([...(V?.dishNames || []), ...(config.dishNames || [])])]; // today's real menus first, then the full catalog
@@ -752,7 +753,7 @@ function renderResults() {
     : ls.state === 'searching' ? '<div class="switch ok"><h3>Finding real restaurants near you…</h3></div>'
     : ls.state === 'menus' ? `<div class="switch ok"><h3>Loading real restaurants: ${ls.done} of ${ls.total} ready</h3><div class="loadbar"><i style="width:${Math.round((ls.done / Math.max(1, ls.total)) * 100)}%"></i></div></div>`
     : ls.state === 'error' ? `<div class="switch bad"><h3>Couldn't load real restaurants.</h3><p class="small">${esc(ls.message)} Showing demo restaurants instead.</p></div>`
-    : `<p class="srcline" title="${esc(`${ls.real} with real menus; the rest use spend estimated from cost for two.${ls.skipped ? ` Skipped ${ls.skipped} with no menu or price.` : ''}${ls.noAddress ? ' Add a delivery address in the Swiggy app to get menus.' : ''}${V.liveAddress ? ` Dish lists for your saved address "${V.liveAddress.label}".` : ''}`)}">${ic('store', 14)}<span><b>${ls.total}</b> Dineout places ${esc(ls.where || '')}</span><span class="dot" aria-hidden="true"></span><span><b>${ls.real}</b> real menus</span>${config.live?.fake ? `<span class="dot" aria-hidden="true"></span><span>recorded ${esc(config.live.recordedOn || '')}</span>` : ''}</p>`;
+    : `<p class="srcline" title="${esc(`${ls.real} with real menus; the rest use spend estimated from cost for two.${ls.skipped ? ` Skipped ${ls.skipped} with no menu or price.` : ''}${ls.noAddress ? ' Add a delivery address in the Swiggy app to get menus.' : ''}${V.liveAddress ? ` Dish lists for your saved address "${V.liveAddress.label}".` : ''}`)}">${ic('store', 14)}<span><b>${ls.total}</b> Dineout places ${esc(ls.where || '')}</span><span class="dot" aria-hidden="true"></span><span><b>${ls.real}</b> real menus</span>${V.demoPlaces ? `<span class="dot" aria-hidden="true"></span><span title="Made-up restaurants, each marked Demo restaurant, so any dish has somewhere to go"><b>${V.demoPlaces}</b> demo places</span>` : ''}${config.live?.fake ? `<span class="dot" aria-hidden="true"></span><span>recorded ${esc(config.live.recordedOn || '')}</span>` : ''}</p>`;
   if (ls && ['searching', 'menus'].includes(ls.state) && !ranked.length && !rejected.length) { el.innerHTML = liveBanner; return; }
   const crew = (V.crew?.together || [])[0];
   const crewCard = crew ? `<div class="crewline">${faces(crew.names.map((n) => V.people.find((p) => p.name === n) || { id: n, name: n }), { size: 'xs' })}${ic('clock', 15)}<span>Last time together: <b>${esc(crew.venueName || 'a restaurant')}</b>, ${esc(new Date(crew.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}</span></div>` : '';
