@@ -28,6 +28,16 @@ export function prefList(person) {
 const SPELLINGS = [[/\bb(i|e)?r(i|e)?y?a?n(i|y)\b/g, 'biryani'], [/\bbriyani\b/g, 'biryani'], [/\bpanner\b/g, 'paneer'], [/\bdosai\b/g, 'dosa'], [/\bchiken\b/g, 'chicken'], [/\bmughlai\b/g, 'mughlai'], [/\bshawarma|shawrma|shavarma\b/g, 'shawarma'], [/\bparotta|porotta|parota\b/g, 'parotta'], [/\bnoodle\b/g, 'noodles']];
 const canon = (s) => SPELLINGS.reduce((t, [re, to]) => t.replace(re, to), norm(s));
 
+/** Does a menu dish name answer a wish? Same spelling-tolerant test the solver uses (shared with the choosing screen). */
+export function dishNameMatches(want, name) {
+  const nw = canon(want);
+  if (!nw) return false;
+  const hay = canon(name);
+  if (hay.includes(nw)) return true;
+  const tokens = nw.split(' ').filter((t) => t.length > 2);
+  return tokens.length > 0 && tokens.every((t) => hay.includes(t));
+}
+
 function wantMatches(want, item, venue) {
   const nw = canon(want);
   if (!nw) return false;
@@ -131,6 +141,33 @@ export function bestMealForPerson(person, venue) {
     };
   }
 
+  // Check each dish against each wish once (a bit per wish), then combine bits for every meal.
+  // Same result as scoreMeal on each combination, without re-matching text ~20,000 times on a big menu.
+  const venueHit = prefs.reduce((m, p, k) => m | ((p.kind === 'cuisine' && (venue.cuisines || []).some((c) => p.values.some((w) => cuisineMatches(w, c)))) || (p.kind === 'want' && wantMatches(p.values[0], null, venue)) ? 1 << k : 0), 0);
+  const bits = new Map();
+  for (const i of [...anchors, ...sides, ...extras]) {
+    if (bits.has(i)) continue;
+    let hit = 0, bad = 0;
+    prefs.forEach((p, k) => {
+      if (p.kind === 'cuisine') { if (i.cuisine && p.values.some((w) => cuisineMatches(w, i.cuisine))) hit |= 1 << k; }
+      else if (p.kind === 'craving') { if (moodsOf(i).includes(p.values[0])) hit |= 1 << k; }
+      else if (p.kind === 'avoid') { if (moodsOf(i).includes(p.values[0])) bad |= 1 << k; }
+      else if (wantMatches(p.values[0], i, venue)) hit |= 1 << k;
+    });
+    bits.set(i, { hit, bad });
+  }
+  const scoreOf = (items) => {
+    let hit = venueHit, bad = 0;
+    for (const i of items) { const b = bits.get(i); hit |= b.hit; bad |= b.bad; }
+    let score = 0;
+    const satisfied = [], missed = [];
+    prefs.forEach((p, k) => {
+      const ok = p.kind === 'avoid' ? !(bad & (1 << k)) : !!(hit & (1 << k));
+      if (ok) { score += PREF_WEIGHT[p.kind]; satisfied.push(p); } else missed.push(p);
+    });
+    return { score, satisfied, missed };
+  };
+
   let best = null;
   const candidates = [];
   for (const a of anchors) {
@@ -140,7 +177,7 @@ export function bestMealForPerson(person, venue) {
         const subtotal = items.reduce((t, i) => t + i.price, 0);
         const cost = withTax(subtotal);
         if (cost > budget) continue;
-        const { score, satisfied, missed } = scoreMeal(prefs, items, venue, false);
+        const { score, satisfied, missed } = scoreOf(items);
         // Tie-break: prefer spending a bit less, and prefer fuller meals slightly.
         const tie = -(cost / budget) * 0.1 + items.length * 0.02;
         const total = score + tie;
@@ -339,10 +376,13 @@ export function solve(people, venues) {
   const results = venues.map((v) => evaluateVenue(ready, v));
   const ranked = results
     .filter((r) => r.feasible)
-    .sort((a, b) => b.compat - a.compat || a.perPerson.reduce((t, x) => t + x.cost, 0) - b.perPerson.reduce((t, x) => t + x.cost, 0));
+    // Ties: a wish the menu confirms beats a "maybe" at a place with no menu online; then the cheaper table.
+    .sort((a, b) => b.compat - a.compat || confirmed(b) - confirmed(a) || a.perPerson.reduce((t, x) => t + x.cost, 0) - b.perPerson.reduce((t, x) => t + x.cost, 0));
   const rejected = results.filter((r) => !r.feasible);
   return { ranked, rejected, top: ranked[0] || null, people: ready.map((p) => p.id) };
 }
+
+const confirmed = (r) => r.perPerson.reduce((t, x) => t + x.satisfied.length, 0);
 
 const mealKey = (pp) => (pp ? pp.meal.items.map((i) => i.name).join(' + ') : '');
 

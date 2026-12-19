@@ -4,92 +4,1016 @@
     "status": "real",
     "food": "Espresso Coffee House",
     "foodArea": "NIT-Calicut",
-    "dishes": 40,
+    "dishes": 56,
     "priceUnit": "rupees",
     "sample": [
       {
         "name": "Cheesy Loaded Fries",
         "price": 210,
         "diet": "nonveg",
-        "category": "starter"
+        "category": "starter",
+        "section": "Recommended Recommended"
       },
       {
         "name": "Herb Rice And Grilled Paneer",
         "price": 425,
         "diet": "veg",
-        "category": "rice"
+        "category": "rice",
+        "section": "Recommended Recommended"
       },
       {
         "name": "Farm Fresh",
         "price": 475,
         "diet": "veg",
-        "category": "main"
+        "category": "main",
+        "section": "Recommended Recommended"
       },
       {
         "name": "Margherita",
         "price": 425,
         "diet": "veg",
-        "category": "main"
+        "category": "main",
+        "section": "Recommended Recommended"
       },
       {
         "name": "Iced matcha latte",
         "price": 315,
         "diet": "veg",
-        "category": "main"
+        "category": "drink",
+        "section": "Recommended Recommended"
       },
       {
         "name": "Matcha latte",
         "price": 305,
         "diet": "veg",
-        "category": "main"
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Mocha frappe",
+        "price": 235,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Iced spanish latte",
+        "price": 225,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Iced mocha",
+        "price": 210,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Filter coffee",
+        "price": 195,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Creamy alfredo",
+        "price": 370,
+        "diet": "veg",
+        "category": "rice",
+        "section": "Pasta And Rice Bowl Pasta And Rice Bowl"
+      },
+      {
+        "name": "Chicken alfredo",
+        "price": 410,
+        "diet": "nonveg",
+        "category": "rice",
+        "section": "Pasta And Rice Bowl Pasta And Rice Bowl"
+      },
+      {
+        "name": "Mushroom alfredo",
+        "price": 385,
+        "diet": "veg",
+        "category": "rice",
+        "section": "Pasta And Rice Bowl Pasta And Rice Bowl"
+      },
+      {
+        "name": "Arrabbiata",
+        "price": 345,
+        "diet": "veg",
+        "category": "rice",
+        "section": "Pasta And Rice Bowl Pasta And Rice Bowl"
+      },
+      {
+        "name": "Spicy penne",
+        "price": 385,
+        "diet": "veg",
+        "category": "rice",
+        "section": "Pasta And Rice Bowl Pasta And Rice Bowl"
+      },
+      {
+        "name": "Grilled peri peri Paneer Rice",
+        "price": 200,
+        "diet": "veg",
+        "category": "rice",
+        "section": "Pasta And Rice Bowl Pasta And Rice Bowl"
+      },
+      {
+        "name": "French fries",
+        "price": 160,
+        "diet": "veg",
+        "category": "starter",
+        "section": "Sides Sides"
+      },
+      {
+        "name": "Peri peri fries",
+        "price": 185,
+        "diet": "veg",
+        "category": "starter",
+        "section": "Sides Sides"
+      },
+      {
+        "name": "Cheesy fries",
+        "price": 210,
+        "diet": "veg",
+        "category": "starter",
+        "section": "Sides Sides"
+      },
+      {
+        "name": "Paneer Loaded Fries",
+        "price": 160,
+        "diet": "veg",
+        "category": "starter",
+        "section": "Sides Sides"
+      },
+      {
+        "name": "Chicken Supreme",
+        "price": 500,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Pizza Pizza"
+      },
+      {
+        "name": "Veggie delight",
+        "price": 265,
+        "diet": "veg",
+        "category": "main",
+        "section": "Panini And Baguettes Panini And Baguettes"
+      },
+      {
+        "name": "Tomato mozzarella pesto",
+        "price": 290,
+        "diet": "veg",
+        "category": "main",
+        "section": "Panini And Baguettes Panini And Baguettes"
+      },
+      {
+        "name": "Grilled veg supreme",
+        "price": 305,
+        "diet": "veg",
+        "category": "main",
+        "section": "Panini And Baguettes Panini And Baguettes"
+      },
+      {
+        "name": "Barbeque chicken",
+        "price": 330,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Panini And Baguettes Panini And Baguettes"
+      },
+      {
+        "name": "Peri peri chicken",
+        "price": 330,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Panini And Baguettes Panini And Baguettes"
+      },
+      {
+        "name": "Southern fried chicken",
+        "price": 345,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Panini And Baguettes Panini And Baguettes"
+      },
+      {
+        "name": "Iced americano",
+        "price": 170,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Iced Coffee Iced Coffee"
+      },
+      {
+        "name": "Iced latte",
+        "price": 195,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Iced Coffee Iced Coffee"
+      },
+      {
+        "name": "Iced caramel macchiato",
+        "price": 225,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Iced Coffee Iced Coffee"
+      },
+      {
+        "name": "Cold brew",
+        "price": 195,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Iced Coffee Iced Coffee"
+      },
+      {
+        "name": "Strawberry matcha",
+        "price": 345,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Matcha And Tea Matcha And Tea"
+      },
+      {
+        "name": "Chai tea latte",
+        "price": 195,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Matcha And Tea Matcha And Tea"
+      },
+      {
+        "name": "Earl grey tea",
+        "price": 160,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Matcha And Tea Matcha And Tea"
+      },
+      {
+        "name": "Peach iced tea",
+        "price": 185,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Refreshers And Juices Refreshers And Juices"
+      },
+      {
+        "name": "Passion fruit iced tea",
+        "price": 195,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Refreshers And Juices Refreshers And Juices"
+      },
+      {
+        "name": "Lemon iced tea",
+        "price": 185,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Refreshers And Juices Refreshers And Juices"
+      },
+      {
+        "name": "Mango refresher",
+        "price": 210,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Refreshers And Juices Refreshers And Juices"
+      },
+      {
+        "name": "Strawberry refresher",
+        "price": 210,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Refreshers And Juices Refreshers And Juices"
+      },
+      {
+        "name": "Seasonal juice",
+        "price": 195,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Refreshers And Juices Refreshers And Juices"
+      },
+      {
+        "name": "Americano",
+        "price": 170,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Classic Coffee Classic Coffee"
+      },
+      {
+        "name": "Latte",
+        "price": 195,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Classic Coffee Classic Coffee"
+      },
+      {
+        "name": "Flat White",
+        "price": 195,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Classic Coffee Classic Coffee"
+      },
+      {
+        "name": "Cappuccino",
+        "price": 195,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Classic Coffee Classic Coffee"
+      },
+      {
+        "name": "Mocha",
+        "price": 210,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Classic Coffee Classic Coffee"
+      },
+      {
+        "name": "White mocha",
+        "price": 225,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Classic Coffee Classic Coffee"
+      },
+      {
+        "name": "House special coffee",
+        "price": 210,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Special Coffee Special Coffee"
+      },
+      {
+        "name": "Spanish latte",
+        "price": 225,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Special Coffee Special Coffee"
+      },
+      {
+        "name": "Caramel macchiato",
+        "price": 225,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Special Coffee Special Coffee"
+      },
+      {
+        "name": "Vanilla latte",
+        "price": 210,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Special Coffee Special Coffee"
+      },
+      {
+        "name": "Hazelnut latte",
+        "price": 210,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Special Coffee Special Coffee"
+      },
+      {
+        "name": "Cake Slice",
+        "price": 230,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Cake Cake"
+      },
+      {
+        "name": "Honey Slice Cake",
+        "price": 175,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Cake Cake"
+      },
+      {
+        "name": "Caramel frappe",
+        "price": 235,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Frappes Frappes"
+      },
+      {
+        "name": "Java chip frappe",
+        "price": 250,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Frappes Frappes"
+      },
+      {
+        "name": "Cafe Roast Beans",
+        "price": 180,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Coffee Roast Coffee Roast"
       }
-    ]
+    ],
+    "full": true
   },
   {
     "dineout": "Gelato Cafe",
     "status": "real",
     "food": "Gelato Cafe",
     "foodArea": "Kunnamangalam",
-    "dishes": 56,
+    "dishes": 86,
     "priceUnit": "rupees",
     "sample": [
       {
         "name": "Pistachio Kunafa",
         "price": 299,
         "diet": "veg",
-        "category": "main"
+        "category": "dessert",
+        "section": "Recommended Recommended"
       },
       {
         "name": "Hazelnut delight",
         "price": 239,
         "diet": "veg",
-        "category": "main"
+        "category": "main",
+        "section": "Recommended Recommended"
       },
       {
         "name": "Rafello cakes",
         "price": 830,
         "diet": "veg",
-        "category": "dessert"
+        "category": "dessert",
+        "section": "Recommended Recommended"
       },
       {
         "name": "Choco truffle cakes",
         "price": 700,
         "diet": "veg",
-        "category": "dessert"
+        "category": "dessert",
+        "section": "Recommended Recommended"
       },
       {
         "name": "Mango cakes",
         "price": 635,
         "diet": "veg",
-        "category": "dessert"
+        "category": "dessert",
+        "section": "Recommended Recommended"
       },
       {
         "name": "Gianduia fantasy",
         "price": 239,
         "diet": "veg",
-        "category": "main"
+        "category": "main",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Butterscotch cakes",
+        "price": 635,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Choco chips cakes",
+        "price": 765,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Hazelnut Kunafa",
+        "price": 256,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Lotus Kunafa",
+        "price": 256,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Nutty bubble cakes",
+        "price": 830,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Cakes Cakes"
+      },
+      {
+        "name": "Strawberry cakes",
+        "price": 635,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Cakes Cakes"
+      },
+      {
+        "name": "Pineapple cakes",
+        "price": 635,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Cakes Cakes"
+      },
+      {
+        "name": "Vancho mini cake",
+        "price": 320,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Cakes Cakes"
+      },
+      {
+        "name": "Black forest cakes",
+        "price": 570,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Cakes Cakes"
+      },
+      {
+        "name": "Exotic cakes",
+        "price": 830,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Cakes Cakes"
+      },
+      {
+        "name": "White crunchy cakes",
+        "price": 830,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Cakes Cakes"
+      },
+      {
+        "name": "Nuttella Kunafa",
+        "price": 256,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Egyptian Kunafa Delight Egyptian Kunafa Delight"
+      },
+      {
+        "name": "Belgium Rich Mecrock",
+        "price": 320,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Egyptian Kunafa Delight Egyptian Kunafa Delight"
+      },
+      {
+        "name": "Chocolate chip",
+        "price": 130,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Scoop A Gelato Scoop A Gelato"
+      },
+      {
+        "name": "Cookies and cream",
+        "price": 130,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Scoop A Gelato Scoop A Gelato"
+      },
+      {
+        "name": "Blue sky",
+        "price": 130,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Scoop A Gelato Scoop A Gelato"
+      },
+      {
+        "name": "Tiramisu",
+        "price": 130,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Scoop A Gelato Scoop A Gelato"
+      },
+      {
+        "name": "Hazelnut",
+        "price": 130,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Scoop A Gelato Scoop A Gelato"
+      },
+      {
+        "name": "Sithaphal",
+        "price": 130,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Scoop A Gelato Scoop A Gelato"
+      },
+      {
+        "name": "Mango scoop a gelato",
+        "price": 130,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Scoop A Gelato Scoop A Gelato"
+      },
+      {
+        "name": "Dolce latte scoop a gelato",
+        "price": 130,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Scoop A Gelato Scoop A Gelato"
+      },
+      {
+        "name": "Lotus biscoff scoop a gelato",
+        "price": 130,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Scoop A Gelato Scoop A Gelato"
+      },
+      {
+        "name": "Strawberry scoop a gelato",
+        "price": 130,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Scoop A Gelato Scoop A Gelato"
+      },
+      {
+        "name": "French vanilla italian milkshake",
+        "price": 168,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Italian Milkshake Italian Milkshake"
+      },
+      {
+        "name": "Cold coffee",
+        "price": 181,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Italian Milkshake Italian Milkshake"
+      },
+      {
+        "name": "Hazel delight",
+        "price": 233,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Italian Milkshake Italian Milkshake"
+      },
+      {
+        "name": "Rich mecrock",
+        "price": 143,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Italian Milkshake Italian Milkshake"
+      },
+      {
+        "name": "Bubblegum italian milkshake",
+        "price": 168,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Italian Milkshake Italian Milkshake"
+      },
+      {
+        "name": "Nutella",
+        "price": 207,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Italian Milkshake Italian Milkshake"
+      },
+      {
+        "name": "Dolce latte italian milkshake",
+        "price": 181,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Italian Milkshake Italian Milkshake"
+      },
+      {
+        "name": "Choco latte",
+        "price": 181,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Italian Milkshake Italian Milkshake"
+      },
+      {
+        "name": "Cookie crunch",
+        "price": 181,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Italian Milkshake Italian Milkshake"
+      },
+      {
+        "name": "Spongy tiramisu",
+        "price": 207,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Italian Milkshake Italian Milkshake"
+      },
+      {
+        "name": "Oreo bliss",
+        "price": 220,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Signature Sundaes Signature Sundaes"
+      },
+      {
+        "name": "Rich mecrock temptation",
+        "price": 246,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Signature Sundaes Signature Sundaes"
+      },
+      {
+        "name": "Cookies and cream sundae",
+        "price": 233,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Italian Sundaes Italian Sundaes"
+      },
+      {
+        "name": "Tender dolce sundae",
+        "price": 233,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Italian Sundaes Italian Sundaes"
+      },
+      {
+        "name": "Lotus biscoff sundae",
+        "price": 259,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Italian Sundaes Italian Sundaes"
+      },
+      {
+        "name": "Tiramisu sundae",
+        "price": 259,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Italian Sundaes Italian Sundaes"
+      },
+      {
+        "name": "Hazelnut nutella sundae",
+        "price": 259,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Italian Sundaes Italian Sundaes"
+      },
+      {
+        "name": "Kitkat sundae",
+        "price": 207,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Italian Sundaes Italian Sundaes"
+      },
+      {
+        "name": "Strawberry sundae",
+        "price": 207,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Italian Sundaes Italian Sundaes"
+      },
+      {
+        "name": "Caramel chikki sundae",
+        "price": 207,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Italian Sundaes Italian Sundaes"
+      },
+      {
+        "name": "Chocolate sundae",
+        "price": 220,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Italian Sundaes Italian Sundaes"
+      },
+      {
+        "name": "Blue sky sundae",
+        "price": 220,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Italian Sundaes Italian Sundaes"
+      },
+      {
+        "name": "Chocolate waffle [triple]",
+        "price": 259,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Waffles Waffles"
+      },
+      {
+        "name": "Lavender waffle",
+        "price": 259,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Waffles Waffles"
+      },
+      {
+        "name": "Lotus biscoff waffle",
+        "price": 298,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Waffles Waffles"
+      },
+      {
+        "name": "Caramel crunchy waffle",
+        "price": 246,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Waffles Waffles"
+      },
+      {
+        "name": "Dark chocolate waffle",
+        "price": 259,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Waffles Waffles"
+      },
+      {
+        "name": "Chikku",
+        "price": 103,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Fruit Milkshake Fruit Milkshake"
+      },
+      {
+        "name": "Avocado",
+        "price": 129,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Fruit Milkshake Fruit Milkshake"
+      },
+      {
+        "name": "Tender coconut fruit milkshake",
+        "price": 129,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Fruit Milkshake Fruit Milkshake"
+      },
+      {
+        "name": "Sitaphal",
+        "price": 129,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Fruit Milkshake Fruit Milkshake"
+      },
+      {
+        "name": "Guava",
+        "price": 129,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Fruit Milkshake Fruit Milkshake"
+      },
+      {
+        "name": "Strawberry fruit milkshake",
+        "price": 129,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Fruit Milkshake Fruit Milkshake"
+      },
+      {
+        "name": "Anjeer fig",
+        "price": 129,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Fruit Milkshake Fruit Milkshake"
+      },
+      {
+        "name": "Mango fruit milkshake",
+        "price": 129,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Fruit Milkshake Fruit Milkshake"
+      },
+      {
+        "name": "Mixed nuts overload",
+        "price": 207,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Your Own Sundaes Your Own Sundaes"
+      },
+      {
+        "name": "Your own mixed nuts overload",
+        "price": 246,
+        "diet": "veg",
+        "category": "dessert",
+        "section": "Your Own Sundaes Your Own Sundaes"
+      },
+      {
+        "name": "Strawberry",
+        "price": 91,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Beverages Beverages"
+      },
+      {
+        "name": "Green apple",
+        "price": 104,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Beverages Beverages"
+      },
+      {
+        "name": "Bubble gum",
+        "price": 91,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Beverages Beverages"
+      },
+      {
+        "name": "Lychee",
+        "price": 91,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Beverages Beverages"
+      },
+      {
+        "name": "Mint",
+        "price": 91,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Beverages Beverages"
+      },
+      {
+        "name": "Bluesky",
+        "price": 91,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Beverages Beverages"
+      },
+      {
+        "name": "Pineapple",
+        "price": 91,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Fresh Juice Fresh Juice"
+      },
+      {
+        "name": "Grape",
+        "price": 91,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Fresh Juice Fresh Juice"
+      },
+      {
+        "name": "Club Sandwich Chicken",
+        "price": 234,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Club Sandwich Club Sandwich"
+      },
+      {
+        "name": "Club Sandwich Veg",
+        "price": 182,
+        "diet": "veg",
+        "category": "main",
+        "section": "Club Sandwich Club Sandwich"
+      },
+      {
+        "name": "Club Sandwich Egg",
+        "price": 156,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Club Sandwich Club Sandwich"
+      },
+      {
+        "name": "Club Sandwich Nuggets",
+        "price": 221,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Club Sandwich Club Sandwich"
+      },
+      {
+        "name": "French Fries",
+        "price": 130,
+        "diet": "veg",
+        "category": "starter",
+        "section": "Starters Starters"
+      },
+      {
+        "name": "Nuggets Plate",
+        "price": 130,
+        "diet": "nonveg",
+        "category": "starter",
+        "section": "Starters Starters"
+      },
+      {
+        "name": "Chicken Sandwich",
+        "price": 156,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Sandwich Sandwich"
+      },
+      {
+        "name": "Nuggets Sandwich",
+        "price": 182,
+        "diet": "veg",
+        "category": "main",
+        "section": "Sandwich Sandwich"
+      },
+      {
+        "name": "Vegetable Sandwich",
+        "price": 130,
+        "diet": "veg",
+        "category": "main",
+        "section": "Sandwich Sandwich"
+      },
+      {
+        "name": "Egg Sandwich",
+        "price": 104,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Sandwich Sandwich"
+      },
+      {
+        "name": "Sausage Sandwich",
+        "price": 182,
+        "diet": "veg",
+        "category": "main",
+        "section": "Sandwich Sandwich"
+      },
+      {
+        "name": "Nugget Burger",
+        "price": 182,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Burger Burger"
       }
-    ]
+    ],
+    "full": true
   },
   {
     "dineout": "Dr.Cafe",
@@ -107,46 +1031,578 @@
     "status": "real",
     "food": "Cafe Rikka",
     "foodArea": "Kunnamangalam",
-    "dishes": 47,
+    "dishes": 81,
     "priceUnit": "rupees",
     "sample": [
       {
         "name": "Shawaya",
         "price": 210,
         "diet": "nonveg",
-        "category": "main"
+        "category": "main",
+        "section": "Recommended Recommended"
       },
       {
         "name": "Chicken Club Sandwich",
         "price": 224,
         "diet": "nonveg",
-        "category": "main"
+        "category": "main",
+        "section": "Recommended Recommended"
       },
       {
         "name": "Mango",
         "price": 112,
         "diet": "veg",
-        "category": "main"
+        "category": "main",
+        "section": "Recommended Recommended"
       },
       {
         "name": "Peri Peri Fries",
         "price": 154,
         "diet": "veg",
-        "category": "starter"
+        "category": "starter",
+        "section": "Recommended Recommended"
       },
       {
         "name": "Cold Coffee",
         "price": 112,
         "diet": "veg",
-        "category": "drink"
+        "category": "drink",
+        "section": "Recommended Recommended"
       },
       {
         "name": "Mango Juice",
         "price": 98,
         "diet": "veg",
-        "category": "drink"
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Grape Juice",
+        "price": 98,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Lemon Soda",
+        "price": 42,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Recommended Recommended"
+      },
+      {
+        "name": "Turkish Kuboos Roll",
+        "price": 154,
+        "diet": "nonveg",
+        "category": "starter",
+        "section": "Shawarma Shawarma"
+      },
+      {
+        "name": "Turkish Rumali Roll",
+        "price": 196,
+        "diet": "nonveg",
+        "category": "starter",
+        "section": "Shawarma Shawarma"
+      },
+      {
+        "name": "Mexican Kuboos Roll",
+        "price": 182,
+        "diet": "nonveg",
+        "category": "starter",
+        "section": "Shawarma Shawarma"
+      },
+      {
+        "name": "Mexican Rumali Roll",
+        "price": 210,
+        "diet": "nonveg",
+        "category": "starter",
+        "section": "Shawarma Shawarma"
+      },
+      {
+        "name": "Turkish Kuboos Plate",
+        "price": 196,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Shawarma Shawarma"
+      },
+      {
+        "name": "Turkish Rumali Plate",
+        "price": 224,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Shawarma Shawarma"
+      },
+      {
+        "name": "Mexican Kuboos Plate",
+        "price": 210,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Shawarma Shawarma"
+      },
+      {
+        "name": "Mexican Rumali Plate",
+        "price": 238,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Shawarma Shawarma"
+      },
+      {
+        "name": "Rikka Special Kuboos Roll",
+        "price": 196,
+        "diet": "nonveg",
+        "category": "starter",
+        "section": "Shawarma Shawarma"
+      },
+      {
+        "name": "Rikka Special Rumali Roll",
+        "price": 210,
+        "diet": "nonveg",
+        "category": "starter",
+        "section": "Shawarma Shawarma"
+      },
+      {
+        "name": "Masala Shawaya",
+        "price": 224,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Shawaya Shawaya"
+      },
+      {
+        "name": "Rikka Special Shawaya",
+        "price": 252,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Shawaya Shawaya"
+      },
+      {
+        "name": "Pepper Alfaham",
+        "price": 224,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Al Faham Al Faham"
+      },
+      {
+        "name": "Bbq Alfaham",
+        "price": 210,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Al Faham Al Faham"
+      },
+      {
+        "name": "Honey Alfaham",
+        "price": 224,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Al Faham Al Faham"
+      },
+      {
+        "name": "Honey Chilli Alfaham",
+        "price": 238,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Al Faham Al Faham"
+      },
+      {
+        "name": "Peri Peri Alfaham",
+        "price": 238,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Al Faham Al Faham"
+      },
+      {
+        "name": "Navabi Alfaham",
+        "price": 252,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Al Faham Al Faham"
+      },
+      {
+        "name": "Fruit Lime",
+        "price": 56,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Lemonades Lemonades"
+      },
+      {
+        "name": "Fresh Lime",
+        "price": 28,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Lemonades Lemonades"
+      },
+      {
+        "name": "Grape Lime",
+        "price": 42,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Lemonades Lemonades"
+      },
+      {
+        "name": "Mint Lime",
+        "price": 42,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Lemonades Lemonades"
+      },
+      {
+        "name": "Pineapple Lime",
+        "price": 42,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Lemonades Lemonades"
+      },
+      {
+        "name": "Papaya",
+        "price": 112,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Milkshake Milkshake"
+      },
+      {
+        "name": "Chiku",
+        "price": 112,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Milkshake Milkshake"
+      },
+      {
+        "name": "Dates",
+        "price": 126,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Milkshake Milkshake"
+      },
+      {
+        "name": "Anar",
+        "price": 126,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Milkshake Milkshake"
+      },
+      {
+        "name": "Apple",
+        "price": 126,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Milkshake Milkshake"
+      },
+      {
+        "name": "Tender Cocunut",
+        "price": 140,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Milkshake Milkshake"
+      },
+      {
+        "name": "Kuboos",
+        "price": 14,
+        "diet": "veg",
+        "category": "bread",
+        "section": "Breads Breads"
+      },
+      {
+        "name": "Rumali Roti",
+        "price": 28,
+        "diet": "veg",
+        "category": "bread",
+        "section": "Breads Breads"
+      },
+      {
+        "name": "Tandori Roti",
+        "price": 28,
+        "diet": "veg",
+        "category": "bread",
+        "section": "Breads Breads"
+      },
+      {
+        "name": "Plain Naan",
+        "price": 35,
+        "diet": "veg",
+        "category": "bread",
+        "section": "Breads Breads"
+      },
+      {
+        "name": "Butter Roti",
+        "price": 35,
+        "diet": "veg",
+        "category": "bread",
+        "section": "Breads Breads"
+      },
+      {
+        "name": "Butter Naan",
+        "price": 42,
+        "diet": "veg",
+        "category": "bread",
+        "section": "Breads Breads"
+      },
+      {
+        "name": "Kulcha",
+        "price": 56,
+        "diet": "veg",
+        "category": "bread",
+        "section": "Breads Breads"
+      },
+      {
+        "name": "French Fries",
+        "price": 126,
+        "diet": "veg",
+        "category": "starter",
+        "section": "Starters Starters"
+      },
+      {
+        "name": "Chicken Nuggets (5 pcs)",
+        "price": 168,
+        "diet": "nonveg",
+        "category": "starter",
+        "section": "Starters Starters"
+      },
+      {
+        "name": "Shawarma Shots (Chicken)",
+        "price": 196,
+        "diet": "nonveg",
+        "category": "starter",
+        "section": "Starters Starters"
+      },
+      {
+        "name": "Watermelon Juice",
+        "price": 70,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Juice Juice"
+      },
+      {
+        "name": "Papaya Juice",
+        "price": 98,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Juice Juice"
+      },
+      {
+        "name": "Pineapple Juice",
+        "price": 98,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Juice Juice"
+      },
+      {
+        "name": "Anar Juice",
+        "price": 98,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Juice Juice"
+      },
+      {
+        "name": "Mango Mint Juice",
+        "price": 98,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Juice Juice"
+      },
+      {
+        "name": "Dairy Milk",
+        "price": 168,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Delight Shake Delight Shake"
+      },
+      {
+        "name": "Kitkat",
+        "price": 168,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Delight Shake Delight Shake"
+      },
+      {
+        "name": "Snickers",
+        "price": 168,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Delight Shake Delight Shake"
+      },
+      {
+        "name": "Oreo",
+        "price": 168,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Delight Shake Delight Shake"
+      },
+      {
+        "name": "Normal Loaded Fries",
+        "price": 220,
+        "diet": "veg",
+        "category": "starter",
+        "section": "Loaded Fries Loaded Fries"
+      },
+      {
+        "name": "Cheese Loaded Fries",
+        "price": 308,
+        "diet": "veg",
+        "category": "starter",
+        "section": "Loaded Fries Loaded Fries"
+      },
+      {
+        "name": "Passion Fruit Mojito",
+        "price": 154,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Mojito Mojito"
+      },
+      {
+        "name": "Kiwi Green Mojito",
+        "price": 154,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Mojito Mojito"
+      },
+      {
+        "name": "Green Apple Mojito",
+        "price": 154,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Mojito Mojito"
+      },
+      {
+        "name": "Strawberry Mojito",
+        "price": 154,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Mojito Mojito"
+      },
+      {
+        "name": "Pineapple Mojito",
+        "price": 154,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Mojito Mojito"
+      },
+      {
+        "name": "Mint Mojito",
+        "price": 154,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Mojito Mojito"
+      },
+      {
+        "name": "Watermelon Mojito",
+        "price": 154,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Mojito Mojito"
+      },
+      {
+        "name": "Litchi Mojito",
+        "price": 154,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Mojito Mojito"
+      },
+      {
+        "name": "Blue Storm Mojito",
+        "price": 154,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Mojito Mojito"
+      },
+      {
+        "name": "Blackcurrant Mojito",
+        "price": 154,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Mojito Mojito"
+      },
+      {
+        "name": "Veg Club Sandwich",
+        "price": 210,
+        "diet": "veg",
+        "category": "main",
+        "section": "Club Sandwich Club Sandwich"
+      },
+      {
+        "name": "Veg Burger",
+        "price": 140,
+        "diet": "veg",
+        "category": "main",
+        "section": "Burger Burger"
+      },
+      {
+        "name": "Chicken Burger",
+        "price": 168,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Burger Burger"
+      },
+      {
+        "name": "Rikka Special Burger",
+        "price": 224,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Burger Burger"
+      },
+      {
+        "name": "Veg Sandwich",
+        "price": 126,
+        "diet": "veg",
+        "category": "main",
+        "section": "Sandwich Sandwich"
+      },
+      {
+        "name": "Chicken Sandwich",
+        "price": 130,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Sandwich Sandwich"
+      },
+      {
+        "name": "Chilli Soda",
+        "price": 42,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Soda Soda"
+      },
+      {
+        "name": "Masala Soda",
+        "price": 49,
+        "diet": "veg",
+        "category": "drink",
+        "section": "Soda Soda"
+      },
+      {
+        "name": "Turkish (plate) (x2) + Grape Lime (x2)",
+        "price": 436,
+        "diet": "nonveg",
+        "category": "drink",
+        "section": "Friendship Day Quick Bite Combo Friendship Day Quick Bite Co"
+      },
+      {
+        "name": "Turkish (plate) (x2) + Mint Lime (x2)",
+        "price": 440,
+        "diet": "nonveg",
+        "category": "drink",
+        "section": "Friendship Day Quick Bite Combo Friendship Day Quick Bite Co"
+      },
+      {
+        "name": "Tandoori Chicken",
+        "price": 294,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "Tandoori Tandoori"
+      },
+      {
+        "name": "Rikka Special Mexican Rumali Plate",
+        "price": 280,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "EatRight Dishes EatRight Dishes"
+      },
+      {
+        "name": "Rikka Special Rumali Plate",
+        "price": 266,
+        "diet": "nonveg",
+        "category": "main",
+        "section": "EatRight Dishes EatRight Dishes"
       }
-    ]
+    ],
+    "full": true
   },
   {
     "dineout": "E=Mc^2",

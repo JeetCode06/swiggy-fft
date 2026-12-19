@@ -153,3 +153,19 @@ test('the least-happy person counts: a place that gives everyone something beats
   assert.deepEqual(r.ranked.map((x) => x.venue.id), ['y', 'x']);
   assert.ok(r.ranked[0].compat > r.ranked[1].compat);
 });
+
+test('on a tie, a dish the menu confirms ranks above a "maybe" at a place with no menu', () => {
+  const item = (id, name, price) => ({ id, name, price, diet: 'nonveg', category: 'main', isMeal: true, cuisine: 'Mughlai', tags: [], jain: false });
+  const withMenu = { id: 'm', name: 'Cafe With Menu', cuisines: ['Cafe'], rating: 4, costForTwo: 600, source: 'fixture', offers: [], groupOffer: null, menu: [item('m1', 'Tandoori Chicken', 260), item('m2', 'Club Sandwich', 180)] };
+  const noMenu = { id: 'n', name: 'No Menu Online', cuisines: ['Kerala'], rating: 4, costForTwo: 600, source: 'live', menuSource: 'estimated', offers: [], groupOffer: null, menu: [] };
+  const people = [P('a', 'Asha', 900, 'nonveg', { wants: ['Tandoori Chicken', 'Chicken Biryani'] })];
+  const r = solve(people, [noMenu, withMenu]);
+  assert.equal(r.ranked[0].venue.id, 'm', `got ${r.ranked.map((x) => `${x.venue.id}:${x.compat}`).join(' ')}`);
+});
+
+test('dishNameMatches: spelling-tolerant, used by the choosing screen', async () => {
+  const { dishNameMatches } = await import('../src/shared/solver.js');
+  assert.ok(dishNameMatches('Chicken Biriyani', 'Chicken Biryani (Full)'));
+  assert.ok(dishNameMatches('tandoori chicken', 'Tandoori Chicken'));
+  assert.ok(!dishNameMatches('Chicken Biryani', 'Chicken Club Sandwich'));
+});

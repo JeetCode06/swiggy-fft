@@ -553,3 +553,8 @@ details.fine.dark summary{color:rgba(255,255,255,.65)}
 .resto-flow b{font-size:15px}
 .ledger .net b{color:var(--ok)}
 .stack-row .row{flex-wrap:nowrap;align-items:center}
+/* a wished-for dish no menu nearby lists */
+.chip.unseen{border-style:dashed}
+.wantsnote:empty{display:none}
+.wantsnote{display:flex;gap:6px;align-items:flex-start;color:var(--ink-3);margin-top:8px}
+.wantsnote .i{flex:none;margin-top:2px}

@@ -240,6 +240,22 @@ const broadcast = (id) => {
 };
 
 // Live mode uses only real restaurants once they've loaded; demo restaurants otherwise.
+// The ranking only changes when someone's choices or the restaurants (menus, prices, offers) change, but every
+// phone asks for it on every refresh. Remember recent answers; the key covers everything the solver reads.
+const solveMemo = new Map();
+function solveCached(people, pool) {
+  const key = JSON.stringify([
+    people.map((p) => [p.id, p.name, p.budget, p.diet, p.cuisines, p.cravings, p.avoid, p.wants]),
+    pool.map((v) => [v.id, v.name, (v.menu || []).length, (v.menu || []).reduce((t, i) => t + (i.price || 0), 0), v.estimatedPerHead, v.costForTwo, (v.cuisines || []).join(), v.groupOffer?.percent, v.groupOffer?.minGuests, v.menuSource]),
+  ]);
+  let r = solveMemo.get(key);
+  if (!r) {
+    r = solve(people, pool);
+    solveMemo.set(key, r);
+    if (solveMemo.size > 300) solveMemo.delete(solveMemo.keys().next().value);
+  }
+  return r;
+}
 const venuePool = (s) => (MODE === 'live' && (s.liveVenues || []).length ? s.liveVenues : MODE === 'live' && s.liveStatus && s.liveStatus.state !== 'error' ? [] : VENUES);
 const ready = (p) => Number.isFinite(p.budget) && p.budget > 0 && !!p.diet;
 const readyPeople = (s) => s.people.filter(ready);
@@ -273,7 +289,7 @@ function view(s, req) {
     loadLive(s, null);
   }
   const people = readyPeople(s);
-  const solution = applyVotes(s, solve(people, venuePool(s)));
+  const solution = applyVotes(s, solveCached(people, venuePool(s)));
   const selected = s.selectedVenueId ? [...solution.ranked, ...solution.rejected].find((r) => r.venue.id === s.selectedVenueId) : null;
   return {
     id: s.id,
@@ -447,7 +463,7 @@ function archive(s, status) {
     if (!p.student) continue;
     perPerson[p.student.key] = items.filter((i) => !i.shared && i.consumers.some((c) => (typeof c === 'string' ? c : c.id) === p.id)).map((i) => i.name.replace(/ ×\d+$/, '')); // the dish, not how many
     if (!perPerson[p.student.key].length && s.selectedVenueId) {
-      const sel = solve(readyPeople(s), venuePool(s)).ranked.find((r) => r.venue.id === s.selectedVenueId);
+      const sel = solveCached(readyPeople(s), venuePool(s)).ranked.find((r) => r.venue.id === s.selectedVenueId);
       perPerson[p.student.key] = sel?.perPerson.find((x) => x.personId === p.id)?.meal.items.map((i) => i.name) || [];
     }
   }
@@ -654,11 +670,11 @@ async function api(req, res, u) {
       if (s.stage !== 'gather') throw new HttpError(409, 'Choices are locked once a table is booked');
       const wasReady = ready(me);
       const before = readyPeople(s).map((p) => ({ ...p }));
-      const prev = solve(before, venuePool(s));
+      const prev = solveCached(before, venuePool(s));
       Object.assign(me, myPrefsFromBody(b, me));
       s.switch = null;
       if (wasReady && ready(me) && prev.ranked.length + prev.rejected.length > 0) {
-        const next = solve(readyPeople(s), venuePool(s));
+        const next = solveCached(readyPeople(s), venuePool(s));
         const rep = switchReport(prev, next, s.selectedVenueId, me.name);
         s.switch = { ...rep, at: Date.now() };
       }
@@ -766,7 +782,7 @@ async function api(req, res, u) {
       needHost(s, req);
       if (s.booking) throw new HttpError(409, 'Already booked');
       if (b.confirm !== true) throw new HttpError(400, 'Confirm the booking first');
-      const sol = solve(readyPeople(s), venuePool(s));
+      const sol = solveCached(readyPeople(s), venuePool(s));
       const sel = sol.ranked.find((r) => r.venue.id === s.selectedVenueId);
       if (!sel) throw new HttpError(409, 'Pick a venue that works for everyone first');
       const guests = readyPeople(s).length;

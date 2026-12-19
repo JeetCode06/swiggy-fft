@@ -1,5 +1,6 @@
 import { preparePhoto } from './photo.js';
 import { lineKind } from '/src/shared/billparse.js';
+import { dishNameMatches } from '/src/shared/solver.js';
 // Group Dine UI (no framework). All user-supplied text goes through esc().
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -536,6 +537,8 @@ const DIET_LABEL = { veg: 'Vegetarian', egg: 'Eggetarian', jain: 'Jain', nonveg:
 const DIET_HINT = { veg: 'No meat, fish or egg', egg: 'Vegetarian plus egg', jain: 'No onion, garlic or root veg', nonveg: 'Veg or non-veg, no restrictions', meat: 'Main dish must have meat or fish' };
 const markFor = (d) => mark(d === 'jain' ? 'veg' : d === 'meat' ? 'nonveg' : d);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
+/** A wished-for dish that no menu we can see lists (only meaningful when some places have menus). */
+const unseen = (w) => (V?.dishNames || []).length > 0 && !V.dishNames.some((n) => dishNameMatches(w, n));
 
 /** Merge what the parser understood into the draft. Returns a plain-English summary of changes. */
 function applyParsed(r) {
@@ -581,6 +584,7 @@ function mountPrefs() {
     <datalist id="dishes"></datalist>
     <p class="tiny" id="askNote" aria-live="polite" style="min-height:1em"></p>
     <div class="chips" id="wants"></div>
+    <p class="small wantsnote" id="wantsNote"></p>
     <div id="lastTime"></div>
     <label class="f" for="bud">Your max <span class="lockchip" title="Only the app sees your number">${ic('lock', 12)} private</span></label>
     <div class="budget"><b id="budv"></b><span class="faint">incl. tax</span></div>
@@ -605,9 +609,11 @@ function mountPrefs() {
     drawPicker('cuis', config.cuisines, draft.cuisines, (c) => c);
     drawPicker('cravs', config.cravings, draft.cravings, cap);
     $('#wants').innerHTML = [
-      ...draft.wants.map((w, i) => `<button class="chip on" data-w="${i}" aria-label="Remove ${esc(w)}">${esc(w)} <span aria-hidden="true">✕</span></button>`),
+      ...draft.wants.map((w, i) => `<button class="chip on ${unseen(w) ? 'unseen' : ''}" data-w="${i}" aria-label="Remove ${esc(w)}">${esc(w)} <span aria-hidden="true">✕</span></button>`),
       ...draft.avoid.map((a, i) => `<button class="chip" data-a="${i}" aria-label="Remove not ${esc(a)}">Not ${esc(a)} <span aria-hidden="true">✕</span></button>`),
     ].join('');
+    const missing = draft.wants.filter(unseen);
+    $('#wantsNote').innerHTML = missing.length ? `${ic('info', 14)}<span>No menu nearby lists ${esc(andList(missing))}. Places without a menu online count ${missing.length > 1 ? 'them' : 'it'} as a maybe.</span>` : '';
     for (const b of $$('#wants [data-w]', el)) b.onclick = () => { draft.wants.splice(Number(b.dataset.w), 1); touch(); sync(); };
     for (const b of $$('#wants [data-a]', el)) b.onclick = () => { draft.avoid.splice(Number(b.dataset.a), 1); touch(); sync(); };
   };
@@ -699,7 +705,7 @@ function venueCard(r, rank) {
       <div class="avail" data-avail="${esc(v.id)}">${availHtml(v.id)}</div>
       ${(v.menuImages || []).length ? `<div class="menupics" aria-label="Menu photos">${v.menuImages.slice(0, 8).map((m, i) => `<button class="pic" data-pics="${esc(v.id)}" data-i="${i}" aria-label="Open menu photo ${i + 1}"><img loading="lazy" src="${esc(m.url)}" alt="" onerror="const s=this.closest('.menupics');this.closest('.pic').remove();if(s&&!s.querySelector('.pic'))s.remove()"></button>`).join('')}<span class="tiny faint">Menu photos from Swiggy</span></div>` : ''}
       <details data-k="o-${esc(v.id)}" style="margin-top:12px"><summary>Details</summary><ul class="why">${r.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul><div class="orders">
-      ${r.perPerson.map((pp) => `<div class="order">${av({ id: pp.personId, name: pp.name }, 's')}<div class="items"><b>${esc(pp.name)}</b>${pp.meal.items.map((i) => `<div>${mark(i.diet)}${esc(i.name)}</div>`).join('')}<div class="prefs">${pp.satisfied.map((p) => `<span class="pill ok">${esc(p.label)}</span>`).join('')}${pp.missed.map((p) => `<span class="pill warn">${esc(p.note || `No ${p.label}`)}</span>`).join('')}${(pp.unknown || []).length ? `<span class="pill plain" title="No menu online for this restaurant">Can't check: ${esc(pp.unknown.map((p) => p.label).join(', '))}</span>` : ''}${pp.dietUnverified ? '<span class="pill plain" title="No menu online, so the diet can\'t be confirmed">Ask about veg options</span>' : ''}</div></div><div class="cost">${rs(pp.cost)}<span>of ${rs(pp.budget)}</span></div></div>`).join('')}
+      ${r.perPerson.map((pp) => `<div class="order">${av({ id: pp.personId, name: pp.name }, 's')}<div class="items"><b>${esc(pp.name)}</b>${pp.meal.items.map((i) => `<div>${mark(i.diet)}${esc(i.name)}</div>`).join('')}<div class="prefs">${pp.satisfied.map((p) => `<span class="pill ok">${esc(p.label)}</span>`).join('')}${pp.missed.map((p) => `<span class="pill warn">${esc(p.note || `No ${p.label}`)}</span>`).join('')}</div></div><div class="cost">${rs(pp.cost)}<span>of ${rs(pp.budget)}</span></div></div>`).join('')}
       </div>${v.source === 'live' && v.menuSource === 'structured' ? '<p class="tiny faint" style="margin-top:8px">Dish prices come from this restaurant\'s Swiggy delivery menu. Dine-in prices can differ. Egg dishes count as non-veg, and Jain can\'t be checked.</p>' : ''}</details></div>
     ${offer}
     ${V.stage === 'gather' ? voteFoot(r, isSel) : ''}
