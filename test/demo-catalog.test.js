@@ -26,7 +26,7 @@ test('demo restaurants are clearly made up and well formed', () => {
       if (i.jain) assert.equal(i.diet, 'veg');
     }
   }
-  assert.ok(DEMO_CATALOG.length >= 25);
+  assert.ok(DEMO_CATALOG.length >= 15);
 });
 
 test('every dish in the picker has a demo place that serves it, and the plan puts that dish on the plate', () => {

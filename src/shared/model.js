@@ -49,8 +49,8 @@ export function dietAllows(diet, item) {
 /** Can this item be the person's main dish? Stricter than dietAllows for 'meat'. */
 export const mainAllows = (diet, item) => (diet === 'meat' ? item.diet === 'nonveg' : dietAllows(diet, item));
 
-export const fmtRupees = (n) =>
-  '₹' + (Math.round(n * 100) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const INR = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }); // built once: toLocaleString builds one per call
+export const fmtRupees = (n) => '₹' + INR.format(Math.round(n * 100) / 100);
 
 /**
  * Split `total` (integer) across `weights` so the parts are integers that sum exactly to total

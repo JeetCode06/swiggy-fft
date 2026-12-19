@@ -41,7 +41,12 @@ function metBy(p, items, venue) {
 
 // Common Indian spelling variants, so "mutton biriyani" finds "Mutton Biryani".
 const SPELLINGS = [[/\bb(i|e)?r(i|e)?y?a?n(i|y)\b/g, 'biryani'], [/\bbriyani\b/g, 'biryani'], [/\bpanner\b/g, 'paneer'], [/\bdosai\b/g, 'dosa'], [/\bchiken\b/g, 'chicken'], [/\bmughlai\b/g, 'mughlai'], [/\bshawarma|shawrma|shavarma\b/g, 'shawarma'], [/\bparotta|porotta|parota\b/g, 'parotta'], [/\bnoodle\b/g, 'noodles']];
-const canon = (s) => SPELLINGS.reduce((t, [re, to]) => t.replace(re, to), norm(s));
+const canonCache = new Map(); // dish names repeat across every person and venue, so each is cleaned up once
+const canon = (s) => {
+  let c = canonCache.get(s);
+  if (c === undefined) { c = SPELLINGS.reduce((t, [re, to]) => t.replace(re, to), norm(s)); if (canonCache.size > 20000) canonCache.clear(); canonCache.set(s, c); }
+  return c;
+};
 
 /** Does a menu dish name answer a wish? Same spelling-tolerant test the solver uses (shared with the choosing screen). */
 export function dishNameMatches(want, name) {
@@ -122,7 +127,7 @@ function scoreMeal(prefs, items, venue, estimated) {
 const COMPLETE = /pizza|burger|sandwich|roll|wrap|dosa|idli|uttapam|momo|noodle|chow mein|pasta|alfredo|lasagna|spaghetti|thali|meals|sadya|shawarma|taco|burrito|quesadilla|maggi|frankie|bhature|parotta|pav|puttu|appam|idiyappam|sizzler|steak|salad|sushi|roll|ramen|pad thai|laksa|bowl|bibimbap|hot dog|pongal|upma|poha|khichdi|kuboos|pathiri|omelette|toast|thukpa|litti|baati|vada/i;
 
 /** Best individual meal for one person at one venue, or an infeasible reason. */
-export function bestMealForPerson(person, venue) {
+export function bestMealForPerson(person, venue, { all = false } = {}) {
   const prefs = prefList(person);
   const budget = Number(person.budget);
 
@@ -201,12 +206,27 @@ export function bestMealForPerson(person, venue) {
     return { score, satisfied, missed };
   };
 
+  // Two dishes that meet the same wishes (and play the same part in the meal) only differ in price, so the
+  // cheaper one always makes the better meal. Looking at the cheapest of each kind gives the same best meal
+  // with far fewer combinations. The offer nudge wants pricier upgrades too, so it asks for every meal (all).
+  const kinds = (list, keyOf) => {
+    if (all) return list;
+    const keep = new Map();
+    for (const i of list) { const k = keyOf(i), cur = keep.get(k); if (!cur || i.price < cur.price) keep.set(k, i); }
+    const kept = new Set(keep.values());
+    return list.filter((i) => kept.has(i));
+  };
+  const bitKey = (i) => { const b = bits.get(i); return `${b.hit}:${b.bad}`; };
+  const anchorsK = kinds(anchors, (i) => `${bitKey(i)}:${i.category === 'main' && !COMPLETE.test(i.name)}`);
+  const sidesK = kinds(sides, (i) => `${bitKey(i)}:${i.category === 'bread'}`);
+  const extrasK = kinds(extras, bitKey);
+
   let best = null;
-  const candidates = [];
-  for (const a of anchors) {
+  const candidates = all ? [] : null;
+  for (const a of anchorsK) {
     const wantsBread = a.category === 'main' && !COMPLETE.test(a.name); // naan goes with a curry, not with a pizza or a biryani
-    for (const s of [null, ...sides]) {
-      for (const e of [null, ...extras]) {
+    for (const s of [null, ...sidesK]) {
+      for (const e of [null, ...extrasK]) {
         const subtotal = a.price + (s ? s.price : 0) + (e ? e.price : 0);
         const cost = withTax(subtotal);
         if (cost > budget) continue;
@@ -215,9 +235,8 @@ export function bestMealForPerson(person, venue) {
         // Tie-break: prefer spending a bit less, and prefer fuller meals slightly.
         const tie = -(cost / budget) * 0.1 + (items.length - (s && s.category === 'bread' && !wantsBread ? 1 : 0)) * 0.02;
         const total = score + tie;
-        const cand = { total, score, items, subtotal, cost, satisfied, missed };
-        candidates.push(cand);
-        if (!best || total > best.total) best = cand;
+        if (candidates) candidates.push({ total, score, items, subtotal, cost, satisfied, missed });
+        if (!best || total > best.total) best = { total, score, items, subtotal, cost, satisfied, missed };
       }
     }
   }
@@ -235,7 +254,6 @@ export function bestMealForPerson(person, venue) {
     meal: { items: best.items, subtotal: best.subtotal, cost: best.cost, estimated: false },
     satisfied: best.satisfied.map((p) => metBy(p, best.items, venue)),
     missed,
-    best,
     candidates,
   };
 }
@@ -245,7 +263,7 @@ export function bestMealForPerson(person, venue) {
  * minimum, look for upgrades that (a) stay inside each person's own budget, (b) lose no stated
  * preference, and (c) together reach the minimum. Applied only if the threshold is reached.
  */
-function nudgeToOffer(people, perPerson, cands, offer, venue) {
+function nudgeToOffer(people, perPerson, offer, venue) {
   if (!offer || people.length < offer.minGuests) return { applied: false };
   const current = perPerson.reduce((t, x) => t + x.meal.subtotal, 0);
   if (current >= (offer.minSpend || 0)) return { applied: false };
@@ -253,7 +271,8 @@ function nudgeToOffer(people, perPerson, cands, offer, venue) {
   let total = current;
   const order = [...perPerson].sort((a, b) => b.headroom - a.headroom);
   for (const pp of order) {
-    const list = cands.get(pp.personId) || [];
+    const person = people.find((p) => p.id === pp.personId);
+    const list = (person && bestMealForPerson(person, venue, { all: true }).candidates) || [];
     const base = pp.satisfied.length;
     const upgrades = list
       .filter((c) => c.satisfied.length >= base && c.subtotal > pp.meal.subtotal)
@@ -300,7 +319,6 @@ export function evaluateOffer(offer, guests, estSubtotal) {
 export function evaluateVenue(people, venue) {
   const perPerson = [];
   const blockers = [];
-  const cands = new Map();
   for (const p of people) {
     const r = bestMealForPerson(p, venue);
     if (!r.feasible) {
@@ -310,7 +328,6 @@ export function evaluateVenue(people, venue) {
     const unknown = r.unknown || [];
     const total = r.satisfied.length + r.missed.length + unknown.length;
     const sat = total === 0 ? 1 : (r.satisfied.length + unknown.length * 0.5) / total; // unknowns count half
-    if (r.candidates) cands.set(p.id, r.candidates);
     perPerson.push({
       personId: p.id,
       name: p.name,
@@ -346,7 +363,7 @@ export function evaluateVenue(people, venue) {
   };
   if (!feasible) return { venue: info, feasible: false, compat: 0, perPerson, blockers, offer: null, compromises: [], why: [] };
 
-  const nudge = nudgeToOffer(people, perPerson, cands, venue.groupOffer, venue);
+  const nudge = nudgeToOffer(people, perPerson, venue.groupOffer, venue);
   for (const x of perPerson) {
     const u = (x.unknown || []).length;
     const t = x.satisfied.length + x.missed.length + u;

@@ -100,7 +100,7 @@ Optional: `ANTHROPIC_API_KEY` makes the free-text box use Claude for parsing (of
 
 `render.yaml` deploys a free Render web service from this GitHub repo: Render → **New → Blueprint** → pick the repo → **Apply**. It runs on the **real Swiggy data recorded on 9 Dec 2026** (`test/fixtures/live`: real restaurants near NIT Calicut, their menu photos, dish lists and table times, moved to the days you pick), and says so in the header. Bill scanning works there too (offline OCR on the server).
 
-The recorded data has only a few real menus, so 34 **made-up demo restaurants** (`src/data/demo-catalog.js`) sit next to the real ones: every dish, cuisine, mood and diet in the picker has somewhere to go. Each one is marked "Demo restaurant" on its card, the source line counts them, and their tables book in simulation only. `DEMO_FILL=0` turns them off; `DEMO_FILL=1` turns them on outside recorded mode.
+The recorded data has only a few real menus, so 18 **made-up demo restaurants** (`src/data/demo-catalog.js`) sit next to the real ones: every dish, cuisine, mood and diet in the picker has somewhere to go. Each one is marked "Demo restaurant" on its card, the source line counts them, and their tables book in simulation only. `DEMO_FILL=0` turns them off; `DEMO_FILL=1` turns them on outside recorded mode.
 
 - Free services sleep after 15 minutes idle; the first visit after that takes about a minute.
 - Groups and "Your dinners" live in the server's memory and a local file, so they reset when Render restarts or redeploys.
