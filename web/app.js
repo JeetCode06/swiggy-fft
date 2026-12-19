@@ -1,4 +1,5 @@
 import { preparePhoto } from './photo.js';
+import { lineKind } from '/src/shared/billparse.js';
 // Group Dine UI (no framework). All user-supplied text goes through esc().
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -83,10 +84,14 @@ async function boot() {
 // Read-only: the booking coming in, the bill, one payment through Swiggy, the student reward the
 // restaurant funds, and the net payout. No names, emails or budgets. Updates until the money lands.
 async function restaurantPage(sid) {
-  let timer = null;
+  let timer = null, shown = false;
   const draw = async () => {
     let r;
-    try { r = await api('GET', `/sessions/${sid}/restaurant`); } catch (e) { app.innerHTML = `<section class="resto"><h1>Table not found</h1><p class="mute">${esc(e.message)}</p></section>`; return; }
+    try { r = await api('GET', `/sessions/${sid}/restaurant`); } catch (e) {
+      if (shown && !/not found/i.test(e.message)) { clearTimeout(timer); timer = setTimeout(draw, 8000); return; } // a blip (say the server waking): keep the last view, try again
+      app.innerHTML = `<section class="resto"><h1>Table not found</h1><p class="mute">${esc(e.message)}</p></section>`; return;
+    }
+    shown = true;
     const b = r.booking, when = b?.dateStr ? `${new Date(b.dateStr + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${b.displayTime}` : '';
     const at = (t) => (t ? new Date(t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '');
     const step = (state, icon, title, body) => `<li class="${state}"><span class="rs-ic">${state === 'done' ? ic('check', 16) : ic(icon, 16)}</span><div><b>${title}</b>${body ? `<div class="small mute">${body}</div>` : ''}</div></li>`;
@@ -96,7 +101,7 @@ async function restaurantPage(sid) {
       <p class="tiny mute row" style="gap:6px">${ic('store', 14)}Restaurant view <span class="sim">demo</span></p>
       <h1>${esc(r.venueName || 'Your restaurant')}</h1>
       ${r.cancelled ? '<div class="switch warn"><h3>This table was cancelled</h3></div>' : ''}
-      <div class="resto-net ${r.settlement ? 'in' : ''}">${r.settlement ? `<span class="small">Net to you</span><b class="num">${rs2(r.netPaise)}</b><span class="small">paid ${esc(at(r.settlement.at))}, ref ${esc(r.settlement.ref)}</span>` : `<span class="small">Net to you</span><b class="num faint">${r.bill ? rs2(r.bill.toPayPaise) : '–'}</b><span class="small">${r.bill ? `Waiting for ${r.paying.of - r.paying.paid} of ${r.paying.of} to pay` : b ? 'Arrives after the meal, in one payment' : 'No booking yet'}</span>`}</div>
+      <div class="resto-net ${r.settlement ? 'in' : ''}">${r.settlement ? `<span class="small">Net to you</span><b class="num">${rs2(r.netPaise)}</b><span class="small">paid ${esc(at(r.settlement.at))}, ref ${esc(r.settlement.ref)}</span>` : `<span class="small">${r.bill ? 'Expected through Swiggy' : 'Net to you'}</span><b class="num faint">${r.bill ? rs2(r.bill.toPayPaise) : '–'}</b><span class="small">${r.bill ? `Waiting for ${r.paying.of - r.paying.paid} of ${r.paying.of} to pay` : b ? 'Arrives after the meal, in one payment' : 'No booking yet'}</span>`}</div>
       <ol class="resto-flow">
         ${step(b ? 'done' : 'on', 'calendar', 'Booking in', b ? `Table for ${b.guests}${when ? `, ${esc(when)}` : ''}<br>${esc(b.ref)}${b.simulated ? ' (demo)' : ''}, ${r.verifiedStudents} verified students` : 'Waiting for the group to pick')}
         ${step(r.bill ? 'done' : b ? 'on' : '', 'receipt', 'Bill', r.bill ? `${rs2(r.bill.totalPaise)}, split by the table in the app` : 'After the meal')}
@@ -106,7 +111,7 @@ async function restaurantPage(sid) {
       ${r.bill ? `<div class="panel ledger">
         <div class="stack-row"><span>Bill</span><b class="num">${rs2(r.bill.totalPaise)}</b></div>
         ${r.bill.offerPaise ? `<div class="stack-row"><span>Your Dineout Pay offer</span><b class="num">−${rs2(r.bill.offerPaise)}</b></div>` : ''}
-        <div class="stack-row total"><span>Received through Swiggy</span><b class="num">${rs2(r.bill.toPayPaise)}</b></div>
+        <div class="stack-row total"><span>${r.settlement ? 'Received' : 'Coming'} through Swiggy</span><b class="num">${rs2(r.bill.toPayPaise)}</b></div>
         ${rw && rw.paise ? `<div class="stack-row"><span class="row" style="gap:6px">${ic('gift', 15)}${rw.percent}% student reward, funded by you</span><b class="num">−${rs2(rw.paise)}</b></div>` : rw?.pending ? `<div class="stack-row"><span class="row" style="gap:6px">${ic('gift', 15)}${rw.percent}% student reward, funded by you</span><b class="faint small">after payment</b></div>` : rw?.reason ? `<div class="stack-row"><span class="mute small">No student reward: ${esc(rw.reason)}</span><b class="faint">–</b></div>` : ''}
         ${r.settlement ? `<div class="stack-row total net"><span>Net to you</span><b class="num">${rs2(r.netPaise)}</b></div>` : ''}
         <p class="tiny faint" style="margin-top:10px">Swiggy's usual Dineout fees aren't modelled. The student reward is a proposal on a demo ledger.</p>
@@ -1007,9 +1012,15 @@ function bindBill() {
   if ($('#typeBill')) $('#typeBill').onclick = () => { lineEdit = 'new'; renderBill(); $('#lfName')?.focus(); };
   if ($('#addLine')) $('#addLine').onclick = () => { lineEdit = 'new'; renderBill(); $('#lfName')?.focus(); };
   if ($('#lfCancel')) $('#lfCancel').onclick = () => { lineEdit = null; renderBill(); };
-  if ($('#lfName')) $('#lfName').oninput = () => { const m = (V.menuForBill || []).find((x) => x.name.toLowerCase() === $('#lfName').value.trim().toLowerCase()); if (m && !$('#lfPrice').value) $('#lfPrice').value = m.price * (Number($('#lfQty').value) || 1); };
+  if ($('#lfKind')) $('#lfKind').onchange = () => { $('#lfKind').dataset.chosen = '1'; };
+  if ($('#lfName')) $('#lfName').oninput = () => {
+    const name = $('#lfName').value.trim();
+    const m = (V.menuForBill || []).find((x) => x.name.toLowerCase() === name.toLowerCase()); if (m && !$('#lfPrice').value) $('#lfPrice').value = m.price * (Number($('#lfQty').value) || 1);
+    // a new line typed as "CGST 2.5%" or "Mineral water" gets the right kind unless the host has picked one
+    if (lineEdit === 'new' && !$('#lfKind').dataset.chosen && name) $('#lfKind').value = lineKind(name);
+  };
   if ($('#lfSave')) $('#lfSave').onclick = guard(async () => {
-    const body = { name: $('#lfName').value, qty: Number($('#lfQty').value) || 1, price: Number($('#lfPrice').value), kind: $('#lfKind').value };
+    const body = { name: $('#lfName').value, qty: Number($('#lfQty').value) || 1, price: Number($('#lfPrice').value), kind: $('#lfKind').value, kindChosen: !!$('#lfKind').dataset.chosen };
     if (lineEdit && lineEdit !== 'new') body.id = lineEdit;
     try { V = await api('POST', `/sessions/${SID}/line`, body, SID); } catch (e) { $('#lfErr').textContent = e.message; return; }
     lineEdit = lineEdit === 'new' ? 'new' : null; render(); if (lineEdit === 'new') $('#lfName')?.focus();

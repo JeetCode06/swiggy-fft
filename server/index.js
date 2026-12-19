@@ -422,10 +422,20 @@ function restaurantView(s) {
     bill: st ? { totalPaise: st.billTotalPaise, offerPaise: st.discountPaise, offerLabel: s.bill.pricing?.label || null, toPayPaise: st.billToPayPaise, at: s.bill.submittedAt || null } : null,
     paying: s.bill ? { paid: pays.filter((p) => p.status === 'paid').length, of: pays.length } : null,
     settlement: s.settlement ? { at: s.settlement.at, ref: s.settlement.ref, paidPaise: s.settlement.paidPaise } : null,
-    reward: rw ? (rw.eligible ? { percent: rw.percent, paise: reward } : { reason: rw.reason }) : s.bill?.groupOffer ? { percent: s.bill.groupOffer.percent, pending: true } : null,
+    reward: rw ? (rw.eligible ? { percent: rw.percent, paise: reward } : { reason: rw.reason }) : pendingReward(s),
     netPaise: s.settlement ? s.settlement.paidPaise - reward : null,
     cancelled: s.endedAs === 'cancelled',
   };
+}
+
+/** Before payment: will this table earn the student reward? Same rules computeRewards applies. */
+function pendingReward(s) {
+  const o = s.bill?.groupOffer;
+  if (!o) return null;
+  const students = s.people.filter((p) => p.student).length, spend = s.bill.settlement?.payTotalPaise || 0, minSpend = Math.round((o.minSpend || 0) * 100);
+  if (students < (o.minGuests || 0)) return { reason: `needs ${o.minGuests}+ verified students (this table has ${students})` };
+  if (spend < minSpend) return { reason: `needs ₹${o.minSpend} paid through Swiggy` };
+  return { percent: o.percent, pending: true };
 }
 
 /** Move a finished or cancelled group into history. The link keeps showing a read-only summary. */
@@ -812,7 +822,7 @@ async function api(req, res, u) {
         const { scanBill } = await import('./scan.js');
         let r;
         const o = String(b.original || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
-        try { r = await scanBill(Buffer.from(m[2], 'base64'), m[1], o ? { buffer: Buffer.from(o[2], 'base64'), mediaType: o[1] } : null); } catch (e) { throw new HttpError(e.status || 502, e.status ? e.message : `Couldn't read that photo (${e.message.slice(0, 80)}). Try again, or type the bill in`); }
+        try { r = await scanBill(Buffer.from(m[2], 'base64'), m[1], o ? { buffer: Buffer.from(o[2], 'base64'), mediaType: o[1] } : null); } catch (e) { if (e?.status) throw e; console.warn('Scan failed:', String(e?.message || e).slice(0, 160)); throw new HttpError(422, "Couldn't read that photo. Try again, flat and in good light, or type the bill in"); }
         if (!r.lines.length) throw new HttpError(422, r.warnings[0]);
         s.lines = r.lines.slice(0, 80).map(lineFrom);
         s.scan = { source: r.source, printedTotalPaise: r.printedTotalPaise, adjustPaise: r.adjustPaise, warnings: r.warnings, notes: r.notes || [], at: Date.now() };
@@ -827,7 +837,8 @@ async function api(req, res, u) {
           Object.assign(l, { name: next.name, qty: next.qty, pricePaise: next.pricePaise, kind: next.kind });
         } else {
           if (s.lines.length >= 80) throw new HttpError(409, 'That is a long bill. Split equally instead');
-          s.lines.push(lineFrom(b, s.lines.length));
+          // A new line typed as "CGST 2.5%" counts as tax unless the host deliberately chose its kind.
+          s.lines.push(lineFrom(!b.kindChosen && (b.kind || 'item') === 'item' && lineKind(String(b.name || '')) === 'tax' ? { ...b, kind: 'tax' } : b, s.lines.length));
           s.scan ||= { source: 'typed', printedTotalPaise: null, adjustPaise: 0, warnings: [], at: Date.now() };
         }
       } else if (action === 'line-remove') {

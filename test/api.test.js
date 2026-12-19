@@ -328,6 +328,7 @@ test('after the meal: scan the bill, claim lines, water split evenly, tax by wha
   assert.equal(rv.booking.guests, 3);
   assert.equal(rv.settlement, null);
   assert.deepEqual(rv.paying, { paid: 0, of: 3 });
+  assert.match(rv.reward.reason || '', /verified students/, 'three students: the restaurant is told no reward is coming, and why');
   for (const m of [A, Z, H]) v = (await call('POST', `/api/sessions/${sid}/pay`, {}, m.token)).j;
   assert.ok(v.settlement);
   rv = (await call('GET', `/api/sessions/${sid}/restaurant`)).j;
@@ -452,4 +453,25 @@ test('tax is shared by what each person ate, not equally (the four-friends bill)
   assert.equal(st.perPerson.reduce((t, p) => t + p.extrasPaise, 0), 12900);
   assert.equal(st.perPerson.reduce((t, p) => t + p.totalPaise, 0), 141900);
   assert.deepEqual(v.bill.checks, [], 'the lines add up, so no warnings');
+});
+
+test('a broken photo gets a friendly error, the server stays up, and the next real photo still scans', async () => {
+  const c = await call('POST', '/api/sessions', { hostName: 'Host', studentToken: await student() });
+  const sid = c.j.sessionId, H = c.j.me;
+  await call('PUT', `/api/sessions/${sid}/me`, { budget: 900, diet: 'nonveg' }, H.token);
+  let v = (await call('GET', `/api/sessions/${sid}`, null, H.token)).j;
+  const vid = v.solution.ranked[0].venue.id;
+  await call('POST', `/api/sessions/${sid}/select`, { venueId: vid }, H.token);
+  const day = new Date(Date.now() + 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const slot = (await call('GET', `/api/sessions/${sid}/slots?venueId=${vid}&date=${day}`, null, H.token)).j.slots.find((x) => x.availableInventory > 0);
+  await call('POST', `/api/sessions/${sid}/book`, { confirm: true, slotId: slot.slotId, date: day }, H.token);
+  for (const junk of ['data:image/png;base64,AAAA', 'data:image/jpeg;base64,' + Buffer.from('not an image at all').toString('base64')]) {
+    const r = await call('POST', `/api/sessions/${sid}/scan`, { image: junk }, H.token);
+    assert.equal(r.status, 422);
+    assert.match(r.j.error, /Couldn't read that photo/);
+  }
+  const photo = 'data:image/png;base64,' + fs.readFileSync(new URL('./fixtures/bill.png', import.meta.url)).toString('base64');
+  const ok = await call('POST', `/api/sessions/${sid}/scan`, { image: photo }, H.token);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.j.lines.length, 9);
 });

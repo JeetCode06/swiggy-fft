@@ -17,7 +17,8 @@ async function ocrOnce(buffer) {
   try { ({ createWorker } = await import('tesseract.js')); } catch { const e = new Error('Bill scanning needs one more install. Run "npm install" in the project folder, then restart.'); e.status = 501; throw e; }
   workerP ||= (async () => {
     const langPath = path.join(path.dirname(require.resolve('@tesseract.js-data/eng/package.json')), '4.0.0');
-    const w = await createWorker('eng', 1, { langPath, gzip: true, cacheMethod: 'none' });
+    // errorHandler: without one, Tesseract throws a bad image's error outside any promise and the whole server exits.
+    const w = await createWorker('eng', 1, { langPath, gzip: true, cacheMethod: 'none', errorHandler: (e) => console.warn('OCR could not read that image:', String(e).slice(0, 120)) });
     await w.setParameters({ preserve_interword_spaces: '1' });
     return w;
   })();
