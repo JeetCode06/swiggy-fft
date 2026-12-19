@@ -39,7 +39,7 @@ Fonts are bundled in `web/fonts`, so the demo works with no internet.
 
 Open http://localhost:3000 on your laptop. For phones on the same Wi-Fi, open `http://<your-PC-IP>:3000` (run `ipconfig`; allow Node through the Windows firewall) and create the session from that address so the QR code carries it.
 
-Demo script: start a group with a day and time (verify with any `@nitc.ac.in` email; the demo shows the code), join from 3 or 4 phones or browser windows, set different budgets and diets, have people tap "Works for me" / "Not for me", then the host picks (note "Table free at …") and books. After the meal, the host scans the bill (try `test/fixtures/bill.png`), everyone taps Mine on what they had, the host splits it, and everyone taps "Pay with UPI". The settlement and the student reward appear when the last person pays. Open "What this table brought Swiggy" as the host for the business view.
+Demo script: start a group with a day and time (verify with any `@nitc.ac.in` email; the demo shows the code), join from 3 or 4 phones or browser windows, set different budgets and diets, have people tap "Works for me" / "Not for me", then the host picks (note "Table free at …") and books. After the meal, the host scans the bill (try `test/fixtures/bill.png`), everyone taps Mine on what they had, the host splits it, and everyone taps "Pay with UPI". The settlement and the student reward appear when the last person pays. Every receipt shows what the table brought Swiggy; the host's has **See the restaurant's side** (`/restaurant/<group id>`): the booking coming in, one payment through Swiggy, the student reward the restaurant funds, and its net payout, with no guest names or emails.
 
 ## What is real and what is simulated
 

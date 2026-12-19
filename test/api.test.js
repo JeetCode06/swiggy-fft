@@ -323,8 +323,17 @@ test('after the meal: scan the bill, claim lines, water split evenly, tax by wha
   assert.equal(v.stage, 'booked');
   assert.ok(v.lines.find((l) => l.name.toLowerCase().startsWith('chicken biryani')).claims.length === 2);
   v = (await call('POST', `/api/sessions/${sid}/bill`, {}, H.token)).j;
+  // the restaurant's side, before and after the money lands: no names, emails or budgets
+  let rv = (await call('GET', `/api/sessions/${sid}/restaurant`)).j;
+  assert.equal(rv.booking.guests, 3);
+  assert.equal(rv.settlement, null);
+  assert.deepEqual(rv.paying, { paid: 0, of: 3 });
   for (const m of [A, Z, H]) v = (await call('POST', `/api/sessions/${sid}/pay`, {}, m.token)).j;
   assert.ok(v.settlement);
+  rv = (await call('GET', `/api/sessions/${sid}/restaurant`)).j;
+  assert.equal(rv.settlement.paidPaise, v.bill.settlement.billToPayPaise);
+  assert.equal(rv.netPaise, rv.settlement.paidPaise - (v.rewards?.released ? v.rewards.totalPaise : 0));
+  assert.ok(!/Asha|Zoe|Host|@|budget/i.test(JSON.stringify(rv)), 'the restaurant sees no names, emails or budgets');
 });
 
 test('someone with nothing on the bill pays nothing and is never asked to', async () => {

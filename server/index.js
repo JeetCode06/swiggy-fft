@@ -407,6 +407,27 @@ function crewMemory(s, me) {
   return { together, mine };
 }
 
+/**
+ * What the restaurant sees of a table: the booking, the bill, one payment through Swiggy, the student
+ * reward it funds, and what it nets. No names, emails or budgets.
+ */
+function restaurantView(s) {
+  const st = s.bill?.settlement, rw = s.rewards;
+  const pays = Object.values(s.payments || {}).filter((p) => p.status !== 'nothing');
+  const reward = rw?.released ? rw.totalPaise : 0;
+  return {
+    venueName: s.booking?.venueName || null,
+    booking: s.booking ? { ref: s.booking.orderId, simulated: s.booking.mode !== 'live', guests: s.booking.guests, dateStr: s.booking.dateStr, displayTime: s.booking.displayTime, at: s.booking.bookedAt || null } : null,
+    verifiedStudents: s.people.filter((p) => p.student).length,
+    bill: st ? { totalPaise: st.billTotalPaise, offerPaise: st.discountPaise, offerLabel: s.bill.pricing?.label || null, toPayPaise: st.billToPayPaise, at: s.bill.submittedAt || null } : null,
+    paying: s.bill ? { paid: pays.filter((p) => p.status === 'paid').length, of: pays.length } : null,
+    settlement: s.settlement ? { at: s.settlement.at, ref: s.settlement.ref, paidPaise: s.settlement.paidPaise } : null,
+    reward: rw ? (rw.eligible ? { percent: rw.percent, paise: reward } : { reason: rw.reason }) : s.bill?.groupOffer ? { percent: s.bill.groupOffer.percent, pending: true } : null,
+    netPaise: s.settlement ? s.settlement.paidPaise - reward : null,
+    cancelled: s.endedAs === 'cancelled',
+  };
+}
+
 /** Move a finished or cancelled group into history. The link keeps showing a read-only summary. */
 function archive(s, status) {
   const venue = s.booking ? venuePool(s).find((v) => v.id === s.booking.venueId) : null;
@@ -547,6 +568,7 @@ async function api(req, res, u) {
     const action = sm[2] || '';
 
     if (req.method === 'GET' && action === '') return send(res, 200, view(s, req));
+    if (req.method === 'GET' && action === 'restaurant') return send(res, 200, restaurantView(s));
 
     if (req.method === 'GET' && action === 'events') {
       // no-transform stops proxies (e.g. a Cloudflare tunnel) from compressing and holding back events.
@@ -962,7 +984,7 @@ async function api(req, res, u) {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png' };
 function serveStatic(req, res, u) {
   let rel = decodeURIComponent(u.pathname);
-  if (/^\/(join|s)\/[a-f0-9]+/.test(rel) || rel === '/' || rel === '/history') rel = '/index.html';
+  if (/^\/(join|s|restaurant)\/[a-f0-9]+/.test(rel) || rel === '/' || rel === '/history') rel = '/index.html';
   const base = rel.startsWith('/src/') ? ROOT : path.join(ROOT, 'web');
   const file = path.normalize(path.join(base, rel));
   const allowed = rel.startsWith('/src/') ? path.join(ROOT, 'src') : path.join(ROOT, 'web');

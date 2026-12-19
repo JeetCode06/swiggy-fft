@@ -63,6 +63,7 @@ const ok = (cond, m) => (cond ? console.log('  ✓', m) : fail(m));
   await desk.goto(BASE); await check(desk, 'start');
   const host = await make('host');
   await host.goto(BASE); await check(host, 'start');
+  ok(/One link\. Nobody fronts the bill\./.test(await text(host, 'h1')), 'headline matches the deck');
   await host.fill('#vEmail', 'someone@gmail.com'); await host.click('#vSend'); await host.waitForTimeout(400);
   ok(/college/i.test(await text(host, '#verify')), 'a Gmail address is refused');
   await host.fill('#vEmail', '');
@@ -122,6 +123,7 @@ const ok = (cond, m) => (cond ? console.log('  ✓', m) : fail(m));
   await prefs(g.Siv, 'nonveg', 500);
   await host.waitForTimeout(1500);
   await check(host, 'results', '#results'); await desk.goto(join); await check(desk, 'invite-desktop');
+  { const first = await host.locator('#results .venue .stack-offers > :first-child').first().getAttribute('class').catch(() => ''); ok(/reward-pill/.test(first || ''), 'the student reward is the first offer on a card, stacked on Dineout\'s'); }
 
   // ---------------------------------------------------------------- votes and the host's pick
   log('Votes and pick');
@@ -205,6 +207,16 @@ const ok = (cond, m) => (cond ? console.log('  ✓', m) : fail(m));
   await A.waitForSelector('.receipt', { timeout: 8000 });
   ok(/Dinner's paid for/.test(await text(A, '.receipt')), 'receipt after everyone paid');
   await check(A, 'receipt', '.receipt'); await check(host, 'receipt-host', '#settle');
+  ok(/What this table brought Swiggy/.test(await text(A, '.receipt')), 'everyone sees what the table brought Swiggy');
+  {
+    const href = await host.locator('a[href^="/restaurant/"]').first().getAttribute('href');
+    const R = await make('Restaurant');
+    await R.goto(BASE + href); await R.waitForSelector('.resto-net.in', { timeout: 8000 });
+    const t = await text(R, '.resto');
+    ok(/Net to you/.test(t) && /One payment through Swiggy/.test(t) && /funded by you/.test(t), 'the restaurant sees one payment, the reward it funds and its net payout');
+    ok(!/Satrajit|Anwesha|Rahul|Siv|@/.test(t), 'the restaurant sees no names or emails');
+    await check(R, 'restaurant', '.resto');
+  }
 
   // ---------------------------------------------------------------- history, plan again, past dinner on a new phone
   log('History');

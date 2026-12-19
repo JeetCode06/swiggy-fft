@@ -283,7 +283,9 @@ export function evaluateVenue(people, venue) {
   const meanSat = mean(perPerson.map((x) => x.sat));
   const minSat = Math.min(...perPerson.map((x) => x.sat));
   const comfort = mean(perPerson.map((x) => Math.max(0, Math.min(1, x.headroom / x.budget))));
-  const compat = Math.round(100 * (0.7 * meanSat + 0.2 * minSat + 0.1 * Math.min(1, comfort * 3)));
+  // The least-happy person counts as much as the average: a place that delights four and leaves one
+  // with nothing they wanted loses to one where everyone gets something.
+  const compat = Math.round(100 * (0.45 * meanSat + 0.45 * minSat + 0.1 * Math.min(1, comfort * 3)));
 
   const estSubtotal = perPerson.reduce((t, x) => t + x.meal.subtotal, 0);
   const offer = evaluateOffer(venue.groupOffer, people.length, estSubtotal);

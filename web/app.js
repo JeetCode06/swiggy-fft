@@ -74,7 +74,48 @@ async function boot() {
   const m = location.pathname.match(/^\/(?:s|join)\/([a-f0-9]+)/);
   if (m) return session(m[1]);
   if (location.pathname === '/history') return historyPage();
+  const rm = location.pathname.match(/^\/restaurant\/([a-f0-9]+)/);
+  if (rm) return restaurantPage(rm[1]);
   landing();
+}
+
+// ---------------- the restaurant's side ----------------
+// Read-only: the booking coming in, the bill, one payment through Swiggy, the student reward the
+// restaurant funds, and the net payout. No names, emails or budgets. Updates until the money lands.
+async function restaurantPage(sid) {
+  let timer = null;
+  const draw = async () => {
+    let r;
+    try { r = await api('GET', `/sessions/${sid}/restaurant`); } catch (e) { app.innerHTML = `<section class="resto"><h1>Table not found</h1><p class="mute">${esc(e.message)}</p></section>`; return; }
+    const b = r.booking, when = b?.dateStr ? `${new Date(b.dateStr + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${b.displayTime}` : '';
+    const at = (t) => (t ? new Date(t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '');
+    const step = (state, icon, title, body) => `<li class="${state}"><span class="rs-ic">${state === 'done' ? ic('check', 16) : ic(icon, 16)}</span><div><b>${title}</b>${body ? `<div class="small mute">${body}</div>` : ''}</div></li>`;
+    const payingState = r.settlement ? 'done' : r.bill ? 'on' : '';
+    const rw = r.reward;
+    app.innerHTML = `<section class="resto">
+      <p class="tiny mute row" style="gap:6px">${ic('store', 14)}Restaurant view <span class="sim">demo</span></p>
+      <h1>${esc(r.venueName || 'Your restaurant')}</h1>
+      ${r.cancelled ? '<div class="switch warn"><h3>This table was cancelled</h3></div>' : ''}
+      <div class="resto-net ${r.settlement ? 'in' : ''}">${r.settlement ? `<span class="small">Net to you</span><b class="num">${rs2(r.netPaise)}</b><span class="small">paid ${esc(at(r.settlement.at))}, ref ${esc(r.settlement.ref)}</span>` : `<span class="small">Net to you</span><b class="num faint">${r.bill ? rs2(r.bill.toPayPaise) : '–'}</b><span class="small">${r.bill ? `Waiting for ${r.paying.of - r.paying.paid} of ${r.paying.of} to pay` : b ? 'Arrives after the meal, in one payment' : 'No booking yet'}</span>`}</div>
+      <ol class="resto-flow">
+        ${step(b ? 'done' : 'on', 'calendar', 'Booking in', b ? `Table for ${b.guests}${when ? `, ${esc(when)}` : ''}<br>${esc(b.ref)}${b.simulated ? ' (demo)' : ''}, ${r.verifiedStudents} verified students` : 'Waiting for the group to pick')}
+        ${step(r.bill ? 'done' : b ? 'on' : '', 'receipt', 'Bill', r.bill ? `${rs2(r.bill.totalPaise)}, split by the table in the app` : 'After the meal')}
+        ${step(payingState, 'users', 'Guests pay their own shares', r.bill ? `<span class="pips">${Array.from({ length: r.paying.of }, (_, i) => `<i class="${i < r.paying.paid ? 'on' : ''}"></i>`).join('')}</span> ${r.paying.paid}/${r.paying.of}` : 'Nobody fronts the bill')}
+        ${step(r.settlement ? 'done' : '', 'store', 'One payment through Swiggy', r.settlement ? rs2(r.settlement.paidPaise) : 'When the last share is in')}
+      </ol>
+      ${r.bill ? `<div class="panel ledger">
+        <div class="stack-row"><span>Bill</span><b class="num">${rs2(r.bill.totalPaise)}</b></div>
+        ${r.bill.offerPaise ? `<div class="stack-row"><span>Your Dineout Pay offer</span><b class="num">−${rs2(r.bill.offerPaise)}</b></div>` : ''}
+        <div class="stack-row total"><span>Received through Swiggy</span><b class="num">${rs2(r.bill.toPayPaise)}</b></div>
+        ${rw && rw.paise ? `<div class="stack-row"><span class="row" style="gap:6px">${ic('gift', 15)}${rw.percent}% student reward, funded by you</span><b class="num">−${rs2(rw.paise)}</b></div>` : rw?.pending ? `<div class="stack-row"><span class="row" style="gap:6px">${ic('gift', 15)}${rw.percent}% student reward, funded by you</span><b class="faint small">after payment</b></div>` : rw?.reason ? `<div class="stack-row"><span class="mute small">No student reward: ${esc(rw.reason)}</span><b class="faint">–</b></div>` : ''}
+        ${r.settlement ? `<div class="stack-row total net"><span>Net to you</span><b class="num">${rs2(r.netPaise)}</b></div>` : ''}
+        <p class="tiny faint" style="margin-top:10px">Swiggy's usual Dineout fees aren't modelled. The student reward is a proposal on a demo ledger.</p>
+      </div>` : ''}
+    </section>`;
+    clearTimeout(timer);
+    if (!r.settlement && !r.cancelled) timer = setTimeout(draw, 4000);
+  };
+  draw();
 }
 
 // ---------------- student verification ----------------
@@ -187,8 +228,8 @@ function landing() {
   app.innerHTML = `
   <section class="hero solo">
     <div>
-      <h1>Eat out as a student group, for less.</h1>
-      <p class="lede">One link. A table that fits every budget. Everyone pays for what they ate.</p>
+      <h1>One link. Nobody fronts the bill.</h1>
+      <p class="lede">A table that fits every budget. Everyone pays for what they ate, through Swiggy.</p>
       <div class="panel" style="max-width:460px">
         <div id="verify"></div>
         <div id="nameBox"></div>
@@ -332,8 +373,9 @@ function buildShell() {
 
 function render() {
   const open = new Set($$('details[data-k][open]').map((d) => d.dataset.k));
+  const shut = new Set($$('details[data-k]:not([open])').map((d) => d.dataset.k)); // a panel someone closed stays closed
   renderInner();
-  for (const d of $$('details[data-k]')) if (open.has(d.dataset.k)) d.open = true;
+  for (const d of $$('details[data-k]')) { if (open.has(d.dataset.k)) d.open = true; else if (shut.has(d.dataset.k)) d.open = false; }
 }
 
 function renderInner() {
@@ -415,6 +457,7 @@ function receiptHtml() {
       <div class="rc-flow">${faces(V.people, { max: 8, tick: () => true })}${ic('arrow', 18)}<span class="rc-store">${ic('store', 18)}</span><b class="num">${rs2(st.billToPayPaise)}</b></div>
       <p class="tiny mute">One Swiggy payment to ${esc(b.venueName || 'the restaurant')}. Nobody fronted the bill.${V.settlement?.ref ? ` Ref ${esc(V.settlement.ref)} (demo)` : ''}</p>
     </div>
+    ${swiggyStrip()}
     <div class="rc-actions">
       <a class="btn primary" href="/?again=${esc(V.id)}">Plan the next one</a>
       <button class="btn" id="rcShare">Share</button>
@@ -644,7 +687,7 @@ function venueCard(r, rank) {
       ${askVeg ? `<span class="fact warn" title="No menu online, so diets can't be checked">${mark('veg')}Ask about veg</span>` : ''}
     </div>`;
   return `<article class="venue ${isSel ? 'sel' : rank === 0 ? 'best' : ''}">
-    <div class="top"><div>${flag}<h3>${esc(v.name)}</h3><div class="meta">${v.rating ? `<span class="rating">★ ${v.rating}</span>` : ''}<span>${esc((v.cuisines || []).join(', '))}</span>${v.area ? `<span>${esc(v.area)}</span>` : ''}${v.distance ? `<span>${esc(v.distance)}</span>` : ''}${menuBadge(v)}</div>${(v.offers || []).length ? `<div class="prefs" style="margin-top:8px">${v.offers.map((o) => `<span class="pill plain">Dineout: ${esc(o)}</span>`).join('')}</div>` : ''}</div>
+    <div class="top"><div>${flag}<h3>${esc(v.name)}</h3><div class="meta">${v.rating ? `<span class="rating">★ ${v.rating}</span>` : ''}<span>${esc((v.cuisines || []).join(', '))}</span>${v.area ? `<span>${esc(v.area)}</span>` : ''}${v.distance ? `<span>${esc(v.distance)}</span>` : ''}${menuBadge(v)}</div>${o || (v.offers || []).length ? `<div class="stack-offers" aria-label="Offers that stack">${o ? `<span class="pill reward-pill">${ic('gift', 14)}${o.percent}% student reward</span>` : ''}${(v.offers || []).map((x) => `${o ? '<span class="plus" aria-hidden="true">+</span>' : ''}<span class="pill plain">Dineout's ${esc(x)}</span>`).join('')}</div>` : ''}</div>
       <div class="fit"><b class="num">${r.compat}%</b><span>group fit</span></div></div>
     <div class="body"><div class="plate" aria-label="Each person's likely spend">${r.perPerson.map((pp) => `<div class="who" title="${esc(pp.name)}: about ${rs(pp.cost)} of ${rs(pp.budget)}, ${pp.satisfied.length} of ${pp.satisfied.length + pp.missed.length} wishes">${av({ id: pp.personId, name: pp.name }, '', ringFor(pp.sat))}<span class="lbl">${esc(pp.name)}</span><span class="pc num">${rs(pp.cost)}</span></div>`).join('')}</div>
       ${facts}
@@ -1065,17 +1108,29 @@ function renderRewards() {
     <details class="fine dark" data-k="rw"><summary>How it's worked out</summary><p class="tiny faint">${r.percent}% of what each verified student paid through Swiggy, so a padded bill always costs more than it earns. Dineout can't credit wallets through MCP today; this is the proposed reward.</p></details></div>`;
 }
 
-/** Host-only: what this one dinner brought Swiggy. Useful in the demo for the business case. */
+/** On everyone's receipt: what this one dinner brought Swiggy, in four numbers. */
+function swiggyStrip() {
+  const c = V.captured;
+  return `<div class="rc-swiggy"><p class="tiny mute" style="margin:0 0 8px">What this table brought Swiggy</p><div class="captured">
+      <div><b class="num">${c.verifiedStudents}</b><span>verified student users</span></div>
+      <div><b class="num">${c.booked ? 1 : 0}</b><span>Dineout booking</span></div>
+      <div><b class="num">${rs2(c.dineoutPayPaise)}</b><span>through Dineout Pay</span></div>
+      <div><b class="num">${rs2(c.rewardsPaise)}</b><span>Dine Cash to spend on Swiggy</span></div>
+    </div>${V.me.isHost ? `<a class="linkbtn" href="/restaurant/${esc(V.id)}" style="margin-top:8px">${ic('store', 14)} See the restaurant's side</a>` : ''}</div>`;
+}
+
+/** Host: what this one dinner brought Swiggy, open by default. Useful in the demo for the business case. */
 function renderCaptured() {
   const c = V.captured;
-  return `<details class="panel" data-k="cap"><summary>What this table brought Swiggy</summary>
+  return `<details class="panel" data-k="cap" open><summary>What this table brought Swiggy</summary>
     <div class="captured">
       <div><b class="num">${c.verifiedStudents}</b><span>verified student users</span></div>
       <div><b class="num">${c.booked ? 1 : 0}</b><span>Dineout booking</span></div>
       <div><b class="num">${rs2(c.dineoutPayPaise)}</b><span>through Dineout Pay</span></div>
       <div><b class="num">${rs2(c.rewardsPaise)}</b><span>Dine Cash issued, spent on Swiggy</span></div>
     </div>
-    <p class="tiny faint">Without this, one person books and pays and the rest of the table never touch Swiggy.</p></details>`;
+    <p class="tiny faint">Without this, one person books and pays and the rest of the table never touch Swiggy.</p>
+    <a class="linkbtn" href="/restaurant/${esc(V.id)}">${ic('store', 14)} See the restaurant's side</a></details>`;
 }
 
 // ---------------- phone action dock ----------------

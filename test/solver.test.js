@@ -141,3 +141,15 @@ test('a named dish you can\'t afford is explained, not silently swapped', () => 
   assert.ok(!r.meal.items.some((i) => i.name === 'Mutton Biryani'));
   assert.match(r.missed[0].note, /Mutton Biryani is ₹3\d\d(\.\d+)? with tax, over your ₹300/);
 });
+
+test('the least-happy person counts: a place that gives everyone something beats one that leaves someone out', () => {
+  const item = (id, name, price) => ({ id, name, price, diet: 'nonveg', category: 'main', isMeal: true, cuisine: 'Asian', tags: [], jain: false });
+  const venue = (id, name, menu) => ({ id, name, cuisines: ['Asian'], area: 'Test', rating: 4, costForTwo: 600, source: 'fixture', offers: [], groupOffer: null, menu });
+  // Four friends want biryani and noodles; Meera only wants sushi.
+  const people = ['Asha', 'Bilal', 'Chen', 'Dev'].map((n, k) => P(`p${k}`, n, 600, 'nonveg', { wants: ['biryani', 'noodles'] })).concat(P('m', 'Meera', 600, 'nonveg', { wants: ['sushi'] }));
+  const leavesMeeraOut = venue('x', 'Biryani and Noodles', [item('x1', 'Chicken Biryani', 250), item('x2', 'Hakka Noodles', 200)]); // average 80%, Meera 0%
+  const everyoneGetsSome = venue('y', 'Noodles and Sushi', [item('y1', 'Hakka Noodles', 200), item('y2', 'Salmon Sushi', 250)]); // average 60%, nobody below 50%
+  const r = solve(people, [leavesMeeraOut, everyoneGetsSome]);
+  assert.deepEqual(r.ranked.map((x) => x.venue.id), ['y', 'x']);
+  assert.ok(r.ranked[0].compat > r.ranked[1].compat);
+});
