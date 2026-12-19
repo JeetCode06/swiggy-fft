@@ -325,6 +325,7 @@ dialog.viewer::backdrop{background:rgba(10,12,18,.75)}
 .rc-rows{margin-top:14px;display:grid;gap:6px}
 .rc-rows div{display:flex;justify-content:space-between;gap:12px;font-size:15px}
 .rc-rows span{color:var(--ink-2)}
+.rc-rows b{white-space:nowrap;flex:none}
 .rc-rows .rc-total{border-top:1px solid var(--line);padding-top:8px;font-weight:700}
 .rc-rows .rc-total b{color:var(--ok);font:800 20px/1.2 var(--display)}
 .rc-table{position:relative;padding:22px 20px 6px;border-top:2px dashed var(--line-2)}
