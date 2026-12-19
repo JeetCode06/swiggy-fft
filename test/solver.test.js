@@ -169,3 +169,26 @@ test('dishNameMatches: spelling-tolerant, used by the choosing screen', async ()
   assert.ok(dishNameMatches('tandoori chicken', 'Tandoori Chicken'));
   assert.ok(!dishNameMatches('Chicken Biryani', 'Chicken Club Sandwich'));
 });
+
+test('several picks of one kind are alternatives: any one dish, mood or cuisine makes the person happy', () => {
+  const spice = VENUES.find((v) => v.id === 'v_spice'); // Chicken Biryani, no Tandoori Chicken, no sushi
+  const dish = bestMealForPerson(P('a', 'Asha', 400, 'nonveg', { wants: ['Tandoori Chicken', 'Chicken Biryani', 'Sushi'] }), spice);
+  assert.equal(dish.missed.length, 0);
+  assert.equal(dish.satisfied.length, 1);
+  assert.equal(dish.satisfied[0].label, 'Chicken Biryani', 'shows the pick they will actually get');
+  assert.ok(dish.meal.items.some((i) => i.name === 'Chicken Biryani'));
+  const mood = bestMealForPerson(P('b', 'Bilal', 400, 'veg', { cravings: ['sizzling', 'sweet'] }), spice);
+  assert.equal(mood.missed.length, 0, 'sweet is enough even with nothing sizzling');
+  const none = bestMealForPerson(P('c', 'Chen', 400, 'nonveg', { wants: ['Sushi', 'Ramen'] }), spice);
+  assert.equal(none.missed.length, 1);
+  assert.match(none.missed[0].note, /No Sushi or Ramen on the menu/);
+  const r = solve([P('d', 'Dev', 400, 'nonveg', { wants: ['Mutton Biryani', 'Chicken Biryani', 'Tandoori Chicken'] })], VENUES);
+  assert.equal(r.ranked[0].perPerson[0].sat, 1, 'one of three is a full match, not a third');
+});
+
+test('avoids still all count: "not spicy" and "not sweet" both have to hold', () => {
+  const spice = VENUES.find((v) => v.id === 'v_spice');
+  const b = bestMealForPerson(P('a', 'Asha', 400, 'nonveg', { avoid: ['spicy', 'sweet'] }), spice);
+  assert.equal(b.satisfied.length + b.missed.length, 2);
+  assert.ok(b.meal.items.every((i) => !/biryani|65|tikka|jamun/i.test(i.name)) || b.missed.length > 0);
+});

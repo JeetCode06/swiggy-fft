@@ -12,16 +12,31 @@ import { TAX_RATE, dietAllows, mainAllows, norm, fmtRupees, DIETS } from './mode
 const PREF_WEIGHT = { want: 4, cuisine: 2, craving: 1.5, avoid: 1.5 };
 const withTax = (x) => x * (1 + TAX_RATE);
 
-/** Turn a person's soft preferences into a list the solver can score. */
+/**
+ * Turn a person's soft preferences into a list the solver can score.
+ * Picks within a kind are alternatives: "Mutton Biryani, Chicken Biryani" means either one makes them happy,
+ * and so do two cuisines or two moods. Each kind is one wish, met by any of its picks. Avoids are the
+ * opposite: every one of them must be kept, so each stays its own wish.
+ */
 export function prefList(person) {
   const prefs = [];
-  if (person.cuisines?.length) {
-    prefs.push({ kind: 'cuisine', label: person.cuisines.join(' / '), values: person.cuisines });
-  }
-  for (const c of person.cravings || []) prefs.push({ kind: 'craving', label: c, values: [c] });
+  const any = (kind, list) => { const v = [...new Set((list || []).filter(Boolean))]; if (v.length) prefs.push({ kind, label: v.join(' or '), values: v }); };
+  any('cuisine', person.cuisines);
+  any('craving', person.cravings);
   for (const a of person.avoid || []) prefs.push({ kind: 'avoid', label: `not ${a}`, values: [a] });
-  for (const w of person.wants || []) prefs.push({ kind: 'want', label: w, values: [w] });
+  any('want', person.wants);
   return prefs;
+}
+
+/** Which of a wish's picks this meal actually meets, so "Mutton Biryani or Chicken Biryani" shows as the one you'll get. */
+function metBy(p, items, venue) {
+  if (p.values.length < 2 || p.kind === 'avoid') return p;
+  const real = items.filter((i) => !i.estimated);
+  const hits = p.values.filter((w) =>
+    p.kind === 'cuisine' ? (venue.cuisines || []).some((c) => cuisineMatches(w, c)) || real.some((i) => i.cuisine && cuisineMatches(w, i.cuisine))
+      : p.kind === 'craving' ? real.some((i) => moodsOf(i).includes(w))
+        : wantMatches(w, null, venue) || real.some((i) => wantMatches(w, i, venue)));
+  return hits.length ? { ...p, label: hits.join(' + ') } : p;
 }
 
 // Common Indian spelling variants, so "mutton biriyani" finds "Mutton Biryani".
@@ -64,15 +79,15 @@ function prefSatisfied(pref, items, venue, estimated) {
   }
   if (pref.kind === 'craving') {
     if (estimated) return false; // cannot be known without a menu
-    return items.some((i) => moodsOf(i).includes(pref.values[0]));
+    return items.some((i) => pref.values.some((w) => moodsOf(i).includes(w)));
   }
   if (pref.kind === 'avoid') {
     if (estimated) return false;
     return !items.some((i) => moodsOf(i).includes(pref.values[0]));
   }
   // want
-  if (estimated) return wantMatches(pref.values[0], null, venue);
-  return items.some((i) => wantMatches(pref.values[0], i, venue)) || wantMatches(pref.values[0], null, venue);
+  if (pref.values.some((w) => wantMatches(w, null, venue))) return true;
+  return !estimated && items.some((i) => pref.values.some((w) => wantMatches(w, i, venue)));
 }
 
 function scoreMeal(prefs, items, venue, estimated) {
@@ -117,7 +132,7 @@ export function bestMealForPerson(person, venue) {
     return {
       feasible: true,
       meal: { items, subtotal: est, cost, estimated: true },
-      satisfied,
+      satisfied: satisfied.map((p) => metBy(p, items, venue)),
       missed,
       unknown,
       dietUnverified: !!person.diet && person.diet !== 'nonveg',
@@ -143,16 +158,16 @@ export function bestMealForPerson(person, venue) {
 
   // Check each dish against each wish once (a bit per wish), then combine bits for every meal.
   // Same result as scoreMeal on each combination, without re-matching text ~20,000 times on a big menu.
-  const venueHit = prefs.reduce((m, p, k) => m | ((p.kind === 'cuisine' && (venue.cuisines || []).some((c) => p.values.some((w) => cuisineMatches(w, c)))) || (p.kind === 'want' && wantMatches(p.values[0], null, venue)) ? 1 << k : 0), 0);
+  const venueHit = prefs.reduce((m, p, k) => m | ((p.kind === 'cuisine' && (venue.cuisines || []).some((c) => p.values.some((w) => cuisineMatches(w, c)))) || (p.kind === 'want' && p.values.some((w) => wantMatches(w, null, venue))) ? 1 << k : 0), 0);
   const bits = new Map();
   for (const i of [...anchors, ...sides, ...extras]) {
     if (bits.has(i)) continue;
     let hit = 0, bad = 0;
     prefs.forEach((p, k) => {
       if (p.kind === 'cuisine') { if (i.cuisine && p.values.some((w) => cuisineMatches(w, i.cuisine))) hit |= 1 << k; }
-      else if (p.kind === 'craving') { if (moodsOf(i).includes(p.values[0])) hit |= 1 << k; }
+      else if (p.kind === 'craving') { if (p.values.some((w) => moodsOf(i).includes(w))) hit |= 1 << k; }
       else if (p.kind === 'avoid') { if (moodsOf(i).includes(p.values[0])) bad |= 1 << k; }
-      else if (wantMatches(p.values[0], i, venue)) hit |= 1 << k;
+      else if (p.values.some((w) => wantMatches(w, i, venue))) hit |= 1 << k;
     });
     bits.set(i, { hit, bad });
   }
@@ -198,15 +213,16 @@ export function bestMealForPerson(person, venue) {
   // Say why a named dish isn't in the plan, e.g. "Mutton Biryani is ₹336 with tax, over your ₹300".
   const missed = best.missed.map((p) => {
     if (p.kind !== 'want') return p;
-    const hit = venue.menu.find((i) => wantMatches(p.values[0], i, venue));
-    if (!hit) return { ...p, note: `No ${p.label} on the menu` };
-    if (!dietAllows(person.diet, hit)) return { ...p, note: `${hit.name} doesn't fit your diet` };
-    return { ...p, note: `${hit.name} is ${fmtRupees(Math.ceil(withTax(hit.price)))} with tax, over your ${fmtRupees(budget)}` };
+    const hits = venue.menu.filter((i) => p.values.some((w) => wantMatches(w, i, venue)));
+    if (!hits.length) return { ...p, note: `No ${p.label} on the menu` };
+    const fits = hits.filter((i) => dietAllows(person.diet, i)).sort((a, b) => a.price - b.price);
+    if (!fits.length) return { ...p, note: `${hits[0].name} doesn't fit your diet` };
+    return { ...p, note: `${fits[0].name} is ${fmtRupees(Math.ceil(withTax(fits[0].price)))} with tax, over your ${fmtRupees(budget)}` };
   });
   return {
     feasible: true,
     meal: { items: best.items, subtotal: best.subtotal, cost: best.cost, estimated: false },
-    satisfied: best.satisfied,
+    satisfied: best.satisfied.map((p) => metBy(p, best.items, venue)),
     missed,
     best,
     candidates,
@@ -218,7 +234,7 @@ export function bestMealForPerson(person, venue) {
  * minimum, look for upgrades that (a) stay inside each person's own budget, (b) lose no stated
  * preference, and (c) together reach the minimum. Applied only if the threshold is reached.
  */
-function nudgeToOffer(people, perPerson, cands, offer) {
+function nudgeToOffer(people, perPerson, cands, offer, venue) {
   if (!offer || people.length < offer.minGuests) return { applied: false };
   const current = perPerson.reduce((t, x) => t + x.meal.subtotal, 0);
   if (current >= (offer.minSpend || 0)) return { applied: false };
@@ -243,7 +259,7 @@ function nudgeToOffer(people, perPerson, cands, offer) {
     pp.meal = { items: to.items, subtotal: to.subtotal, cost: to.cost, estimated: false };
     pp.cost = to.cost;
     pp.headroom = pp.budget - to.cost;
-    pp.satisfied = to.satisfied;
+    pp.satisfied = to.satisfied.map((p) => metBy(p, to.items, venue));
     pp.missed = to.missed;
     const extra = to.items.map((i) => i.name).filter((n) => !before.includes(n));
     added.push({ name: pp.name, added: extra });
@@ -319,7 +335,7 @@ export function evaluateVenue(people, venue) {
   };
   if (!feasible) return { venue: info, feasible: false, compat: 0, perPerson, blockers, offer: null, compromises: [], why: [] };
 
-  const nudge = nudgeToOffer(people, perPerson, cands, venue.groupOffer);
+  const nudge = nudgeToOffer(people, perPerson, cands, venue.groupOffer, venue);
   for (const x of perPerson) {
     const u = (x.unknown || []).length;
     const t = x.satisfied.length + x.missed.length + u;

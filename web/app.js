@@ -579,7 +579,7 @@ function mountPrefs() {
   if (mine?.budget) draft = { budget: mine.budget, diet: mine.diet, cuisines: mine.cuisines || [], cravings: mine.cravings || [], avoid: mine.avoid || [], wants: mine.wants || [] };
   el.innerHTML = `
     <h2>Your choices</h2>
-    <label class="f" for="ask">Craving something?</label>
+    <label class="f" for="ask">Craving something? <span class="orhint">any one is enough</span></label>
     <div class="row" style="flex-wrap:nowrap"><input id="ask" type="text" maxlength="200" placeholder="Biryani, or 'veg, under 250'" list="dishes" autocomplete="off" enterkeyhint="done"><button id="askBtn" class="btn sm" style="height:46px;white-space:nowrap">Add</button></div>
     <datalist id="dishes"></datalist>
     <p class="tiny" id="askNote" aria-live="polite" style="min-height:1em"></p>
@@ -592,10 +592,10 @@ function mountPrefs() {
     <label class="f">You eat</label>
     <div class="chips" id="diets">${Object.keys(DIET_LABEL).filter((k) => config.diets[k]).map((k) => `<button class="chip" data-k="${k}" aria-pressed="false" title="${esc(DIET_HINT[k])}">${markFor(k)}${esc(DIET_LABEL[k])}</button>`).join('')}</div>
     <p class="tiny faint" id="dietHint"></p>
-    <label class="f" for="cuisQ">Cuisines</label>
+    <label class="f" for="cuisQ">Cuisines <span class="orhint">any one is enough</span></label>
     <input id="cuisQ" type="search" class="psearch" placeholder="Search ${config.cuisines.length} cuisines: Arabian, Momos, Bengali…" autocomplete="off">
     <div class="chips" id="cuis"></div>
-    <label class="f" for="cravQ">Moods</label>
+    <label class="f" for="cravQ">Moods <span class="orhint">any one is enough</span></label>
     <input id="cravQ" type="search" class="psearch" placeholder="Search ${config.cravings.length} moods: smoky, tangy, comfort…" autocomplete="off">
     <div class="chips" id="cravs"></div>
     <button class="btn primary block" id="save" style="margin-top:20px;height:50px">Save my choices</button>
@@ -609,11 +609,13 @@ function mountPrefs() {
     drawPicker('cuis', config.cuisines, draft.cuisines, (c) => c);
     drawPicker('cravs', config.cravings, draft.cravings, cap);
     $('#wants').innerHTML = [
-      ...draft.wants.map((w, i) => `<button class="chip on ${unseen(w) ? 'unseen' : ''}" data-w="${i}" aria-label="Remove ${esc(w)}">${esc(w)} <span aria-hidden="true">✕</span></button>`),
+      ...draft.wants.map((w, i) => `${i ? '<span class="orsep" aria-hidden="true">or</span>' : ''}<button class="chip on ${unseen(w) ? 'unseen' : ''}" data-w="${i}" aria-label="Remove ${esc(w)}">${esc(w)} <span aria-hidden="true">✕</span></button>`),
       ...draft.avoid.map((a, i) => `<button class="chip" data-a="${i}" aria-label="Remove not ${esc(a)}">Not ${esc(a)} <span aria-hidden="true">✕</span></button>`),
     ].join('');
     const missing = draft.wants.filter(unseen);
-    $('#wantsNote').innerHTML = missing.length ? `${ic('info', 14)}<span>No menu nearby lists ${esc(andList(missing))}. Places without a menu online count ${missing.length > 1 ? 'them' : 'it'} as a maybe.</span>` : '';
+    $('#wantsNote').innerHTML = !missing.length ? '' : missing.length < draft.wants.length
+      ? `${ic('info', 14)}<span>No menu nearby lists ${esc(andList(missing))}. Your other ${draft.wants.length - missing.length > 1 ? 'picks are' : 'pick is'} on menus, and any one is enough.</span>`
+      : `${ic('info', 14)}<span>No menu nearby lists ${esc(andList(missing))}. Places without a menu online count ${missing.length > 1 ? 'them' : 'it'} as a maybe.</span>`;
     for (const b of $$('#wants [data-w]', el)) b.onclick = () => { draft.wants.splice(Number(b.dataset.w), 1); touch(); sync(); };
     for (const b of $$('#wants [data-a]', el)) b.onclick = () => { draft.avoid.splice(Number(b.dataset.a), 1); touch(); sync(); };
   };

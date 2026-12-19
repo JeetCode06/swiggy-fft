@@ -558,3 +558,6 @@ details.fine.dark summary{color:rgba(255,255,255,.65)}
 .wantsnote:empty{display:none}
 .wantsnote{display:flex;gap:6px;align-items:flex-start;color:var(--ink-3);margin-top:8px}
 .wantsnote .i{flex:none;margin-top:2px}
+
+.orhint{font-weight:400;font-size:12px;color:var(--ink-3);margin-left:6px}
+.orsep{align-self:center;font-size:12px;color:var(--ink-3)}
