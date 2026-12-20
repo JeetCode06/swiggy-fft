@@ -32,7 +32,7 @@ A group-dining layer on Swiggy Dineout for college students, built for Swiggy Fo
 ```
 npm install
 npm start          # http://localhost:3000
-npm test           # 103 tests
+npm test           # 104 tests
 ```
 
 Fonts are bundled in `web/fonts`, so the demo works with no internet.
@@ -49,7 +49,7 @@ Every reading is checked against the bill's own arithmetic: dishes, tax and roun
 
 1. **Gemini** (`GEMINI_API_KEY`, free tier from Google AI Studio) reads the colour photo. If its reading doesn't add up, it is asked once more and told by how much. The most robust option: shadows, glare, a dim room or a crumpled bill are no problem for it.
 2. **Claude** (`ANTHROPIC_API_KEY`), the same way.
-3. **Offline OCR** (Tesseract, no key needed) on two black-and-white copies the phone makes: a shadow-proof one (the light is evened out, so a hand's shadow disappears; the table around the bill is blanked) and a classic one, each read in two page layouts.
+3. **Offline OCR** (Tesseract, no key needed) on two black-and-white copies the phone makes: a shadow-proof one (the light is evened out, so a hand's shadow disappears; the table around the bill is blanked) and a classic one, each read in two page layouts. With no vision model on the server, the **phone** runs it (a few seconds; the reader, ~15 MB, is served from this app and cached after the first time) and sends the text; the server makes the lines by the same rules. On Render's free CPU the same read takes over a minute, so the server only does it if the phone can't.
 
 If nothing checks out, the closest reading comes back with plain warnings ("Check this bill before anyone pays") and the host fixes lines by hand; a photo with no dishes is refused with a reason. On deliberately wrecked photos (blur, glare, a very dark room, a colour cast, low resolution) offline OCR reads about two thirds exactly and has flagged every one it got wrong; Gemini is what makes it dependable. "No bill handy? Try a sample bill" scans a real one (`web/demo/sample-bill.jpg`, the customer's number blanked).
 

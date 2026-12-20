@@ -12,15 +12,8 @@
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { parseBillText, fromStructured } from '../src/shared/billparse.js';
-import { DISHES } from '../src/shared/catalog.js';
+import { checksOut, quality, nameScore, billText, readingWarnings } from '../src/shared/billread.js';
 
-// Words a dish name is made of, to tell "Choco Gravity" from an OCR'd "Cleco Cravity" when two readings both add up.
-const VOCAB = new Set([...DISHES.join(' ').toLowerCase().matchAll(/[a-z]{3,}/g)].map((m) => m[0]).concat(
-  ('platter combo bucket classic full half quarter qtr pieces piece regular large small medium plate special fresh cold hot iced grilled fried roast ' +
-   'spicy sweet sour choco chocolate vanilla strawberry mango lemon lime mint cheese sushi ramen katsu tempura miso tiramisu pudding tender marrow bone ' +
-   'prawns prawn creamy packaged drinking water gravity waves dessert brownie shake juice soda coffee tea soup salad starter main rice noodles ebi tantanmen ' +
-   'non veg boneless dry gravy masala tikka tandoori butter garlic peri bbq wings fries burger pizza pasta sandwich wrap roll mandi alfaham shawarma kunafa').split(' ')));
-const nameScore = (r) => { const ws = r.lines.flatMap((l) => l.name.toLowerCase().match(/[a-z]{3,}/g) || []); return ws.length ? ws.filter((w) => VOCAB.has(w)).length / ws.length : 0; };
 
 const require = createRequire(import.meta.url);
 let workerP = null;
@@ -40,28 +33,11 @@ async function ocrOnce(buffer, psm) {
   const { data } = await w.recognize(buffer, {}, { blocks: true, text: true });
   return { text: psm === '3' ? billText(data) : data.text || '', confidence: data.confidence ?? null };
 }
-/** A reading checks out when it has dishes and they, with tax and round off, come to the total printed on the bill. */
-export const checksOut = (r) => r.lines.length > 0 && !!r.printedTotalPaise && !r.warnings.length;
-const quality = (r) => (checksOut(r) ? 100 : 0) + r.lines.filter((l) => l.kind === 'item').length + (r.printedTotalPaise ? 2 : 0) + (r.lines.some((l) => l.kind === 'tax') ? 1 : 0);
 let ocrQueue = Promise.resolve(); // one photo at a time: the worker's page mode is shared
 async function ocr(buffer, psm) {
   const job = ocrQueue.then(() => ocrOnce(buffer, psm));
   ocrQueue = job.catch(() => {});
   return job;
-}
-
-/** Keep only the bill: the text block with the most prices, plus the blocks lined up above and below it. */
-export function billText(data) {
-  const blocks = (data.blocks || []).filter((b) => b.text && b.text.trim());
-  const PRICE = /^[₹¥£]?\d{1,6}[.,]\d{2}$/;
-  const prices = (b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words)).filter((w) => PRICE.test(w.text.trim())).length;
-  let best = null, bs = 0;
-  for (const b of blocks) { const n = prices(b); if (n > bs) { bs = n; best = b; } }
-  if (!best || bs < 2) return data.text || '';
-  const { x0, x1 } = best.bbox, w = x1 - x0, lo = x0 - 0.06 * w, hi = x1 + 0.06 * w;
-  const keep = blocks.filter((b) => { const c = (b.bbox.x0 + b.bbox.x1) / 2; return c >= lo && c <= hi && b.bbox.x0 >= lo - 0.06 * w && b.bbox.x1 <= hi + 0.06 * w; });
-  keep.sort((a, b) => a.bbox.y0 - b.bbox.y0);
-  return keep.map((b) => b.paragraphs.flatMap((p) => p.lines.map((l) => l.text.replace(/\n$/, ''))).join('\n')).join('\n');
 }
 
 /** Stop the OCR worker (tests, shutdown). */
@@ -136,11 +112,7 @@ export async function scanBill(buffer, mediaType = 'image/jpeg', original = null
   const done = (r, source, extra = {}) => { const x = { ...r, source, checked: checksOut(r), ...extra }; readings.push(x); return x; };
   const pick = () => {
     const best = readings.slice().sort((a, b) => quality(b) - quality(a) || (b.source !== 'ocr') - (a.source !== 'ocr'))[0];
-    if (!best) return null;
-    const warnings = [...best.warnings];
-    if (best.lines.length && !best.printedTotalPaise) warnings.push("Couldn't find the total on this photo, so these lines aren't checked. Compare them with the bill, and type its total below.");
-    if (best.lines.length && best.lowConfidence) warnings.push('Parts of this photo were hard to read. Check each line against the bill.');
-    return { ...best, warnings };
+    return best ? { ...best, warnings: readingWarnings(best) } : null;
   };
   // Vision models, if the server has a key for one. Each reading is checked; a wrong one gets one more look.
   let unreadable = false;
@@ -183,3 +155,5 @@ export async function scanBill(buffer, mediaType = 'image/jpeg', original = null
   if (unreadable && !best?.lines.length) return { ...(best || parseBillText('')), lines: [], warnings: ["This doesn't look like a readable bill. Take the photo again, flat, close and in good light, or type the bill in."], source: 'gemini', checked: false };
   return best;
 }
+
+export { checksOut };

@@ -9,7 +9,10 @@ import { VENUES, fixtureSlots } from '../src/data/fixtures.js';
 import { DEMO_CATALOG } from '../src/data/demo-catalog.js';
 import { solve, switchReport, bestMealForPerson } from '../src/shared/solver.js';
 import { computeRewards } from '../src/shared/rewards.js';
-import { lineKind, billLine } from '../src/shared/billparse.js';
+import { lineKind, billLine, parseBillText } from '../src/shared/billparse.js';
+import { checksOut, readingWarnings } from '../src/shared/billread.js';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
 import { toPaise, TAX_RATE, DIETS, CUISINES, CRAVINGS } from '../src/shared/model.js';
 import { DISHES } from '../src/shared/catalog.js';
 import { parsePrefs, aiEnabled } from './ai.js';
@@ -546,7 +549,7 @@ async function api(req, res, u) {
   let r;
 
   if ((r = m('GET', /^\/api\/config$/)))
-    return send(res, 200, { locations: Object.values(LOCATIONS).map((l) => ({ id: l.id, label: l.label })), defaultLocation: live ? DEFAULT_LOCATION : null, mode: MODE, ai: aiEnabled(), live: live?.status() || null, cuisines: CUISINES, cravings: CRAVINGS, diets: DIETS, taxRate: TAX_RATE, dishNames: [...new Set([...DISHES, ...VENUES.flatMap((v) => v.menu.map((i) => i.name)), ...(DEMO_FILL ? DEMO_CATALOG.flatMap((v) => v.menu.map((i) => i.name)) : [])])] });
+    return send(res, 200, { locations: Object.values(LOCATIONS).map((l) => ({ id: l.id, label: l.label })), defaultLocation: live ? DEFAULT_LOCATION : null, mode: MODE, ai: aiEnabled(), billReader: process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY ? 'server' : 'phone', live: live?.status() || null, cuisines: CUISINES, cravings: CRAVINGS, diets: DIETS, taxRate: TAX_RATE, dishNames: [...new Set([...DISHES, ...VENUES.flatMap((v) => v.menu.map((i) => i.name)), ...(DEMO_FILL ? DEMO_CATALOG.flatMap((v) => v.menu.map((i) => i.name)) : [])])] });
 
   if ((r = m('GET', /^\/api\/qr$/))) {
     const text = u.searchParams.get('text') || '';
@@ -870,14 +873,21 @@ async function api(req, res, u) {
       s.lines ||= [];
       if (action === 'scan') {
         needHost(s, req);
-        const m = String(b.image || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
-        if (!m) throw new HttpError(400, 'Send a photo of the bill');
         if (s.lines.some((l) => l.claims.length) && b.replace !== true) throw new HttpError(409, 'People have already put their names on lines. Scanning again starts over');
-        const { scanBill } = await import('./scan.js');
         let r;
+        if (typeof b.text === 'string' && !b.image) {
+          // Read on the phone (offline OCR there): the server only turns the text into lines, by the same rules.
+          const p = parseBillText(b.text.slice(0, 20000));
+          r = { ...p, source: 'ocr', checked: checksOut(p), lowConfidence: b.confidence != null && Number(b.confidence) < 55 };
+          r.warnings = readingWarnings(r);
+          if (!r.lines.length) throw new HttpError(422, r.warnings[0] || "Couldn't find any dishes on that photo. Try again in better light, flat and close, or type the bill in.");
+        }
+        const m = String(b.image || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+        if (!r && !m) throw new HttpError(400, 'Send a photo of the bill');
+        const { scanBill } = await import('./scan.js');
         const o = String(b.original || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
         const a = String(b.alt || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
-        try { r = await scanBill(Buffer.from(m[2], 'base64'), m[1], o ? { buffer: Buffer.from(o[2], 'base64'), mediaType: o[1] } : null, a ? Buffer.from(a[2], 'base64') : null); } catch (e) { if (e?.status) throw new HttpError(e.status, e.message); console.warn('Scan failed:', String(e?.message || e).slice(0, 160)); throw new HttpError(422, "Couldn't read that photo. Try again, flat and in good light, or type the bill in"); }
+        if (!r) try { r = await scanBill(Buffer.from(m[2], 'base64'), m[1], o ? { buffer: Buffer.from(o[2], 'base64'), mediaType: o[1] } : null, a ? Buffer.from(a[2], 'base64') : null); } catch (e) { if (e?.status) throw new HttpError(e.status, e.message); console.warn('Scan failed:', String(e?.message || e).slice(0, 160)); throw new HttpError(422, "Couldn't read that photo. Try again, flat and in good light, or type the bill in"); }
         if (!r.lines.length) throw new HttpError(422, r.warnings[0]);
         s.lines = r.lines.slice(0, 80).map(lineFrom);
         s.scan = { source: r.source, checked: !!r.checked, printedTotalPaise: r.printedTotalPaise, adjustPaise: r.adjustPaise, warnings: r.warnings, notes: r.notes || [], at: Date.now() };
@@ -1049,8 +1059,30 @@ async function api(req, res, u) {
 }
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg' };
+// The offline bill reader, for phones to run themselves (far quicker than a free server's tenth of a CPU).
+// Long-cached: about 15 MB the first time, then from the phone's cache.
+const VENDOR = (() => {
+  const mod = (p) => { try { return path.dirname(require.resolve(p)); } catch { return null; } };
+  const tj = mod('tesseract.js/package.json'), core = mod('tesseract.js-core/package.json'), eng = mod('@tesseract.js-data/eng/package.json');
+  return {
+    'tesseract.esm.min.js': tj && path.join(tj, 'dist', 'tesseract.esm.min.js'),
+    'worker.min.js': tj && path.join(tj, 'dist', 'worker.min.js'),
+    'lang/eng.traineddata.gz': eng && path.join(eng, '4.0.0', 'eng.traineddata.gz'),
+    core,
+  };
+})();
+function serveVendor(res, rel) {
+  const name = rel.replace(/^\/vendor\/tesseract\//, '');
+  const file = /^core\/tesseract-core[\w-]*\.(wasm\.js|wasm|js)$/.test(name) && VENDOR.core ? path.join(VENDOR.core, name.slice(5)) : VENDOR[name];
+  if (!file || !fs.existsSync(file)) return send(res, 404, 'Not found', 'text/plain');
+  const type = file.endsWith('.wasm') ? 'application/wasm' : file.endsWith('.gz') ? 'application/octet-stream' : 'text/javascript; charset=utf-8';
+  res.writeHead(200, { 'content-type': type, 'cache-control': 'public, max-age=2592000, immutable' });
+  fs.createReadStream(file).pipe(res);
+}
+
 function serveStatic(req, res, u) {
   let rel = decodeURIComponent(u.pathname);
+  if (rel.startsWith('/vendor/tesseract/')) return serveVendor(res, rel);
   if (/^\/(join|s|restaurant)\/[a-f0-9]+/.test(rel) || rel === '/' || rel === '/history') rel = '/index.html';
   const base = rel.startsWith('/src/') ? ROOT : path.join(ROOT, 'web');
   const file = path.normalize(path.join(base, rel));

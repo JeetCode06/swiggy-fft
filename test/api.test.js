@@ -503,3 +503,30 @@ test('a remembered sign-in can be checked before anyone types a name', async () 
   assert.equal((await fetch(B + '/api/verify/me', { headers: { 'x-student': tok.slice(0, -2) + 'xx' } })).status, 401);
   assert.equal((await fetch(B + '/api/verify/me')).status, 401);
 });
+
+test('a bill read on the phone arrives as text: the server makes the lines by the same rules and checks them', async () => {
+  const c = await call('POST', '/api/sessions', { hostName: 'Host', studentToken: await student() });
+  const sid = c.j.sessionId, H = c.j.me;
+  await call('PUT', `/api/sessions/${sid}/me`, { budget: 900, diet: 'nonveg' }, H.token);
+  const v = (await call('GET', `/api/sessions/${sid}`, null, H.token)).j;
+  const vid = v.solution.ranked[0].venue.id;
+  await call('POST', `/api/sessions/${sid}/select`, { venueId: vid }, H.token);
+  const day = new Date(Date.now() + 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const slot = (await call('GET', `/api/sessions/${sid}/slots?venueId=${vid}&date=${day}`, null, H.token)).j.slots.find((x) => x.availableInventory > 0);
+  await call('POST', `/api/sessions/${sid}/book`, { confirm: true, slotId: slot.slotId, date: day }, H.token);
+  const cfg = await fetch(B + '/api/config').then((r) => r.json());
+  assert.equal(cfg.billReader, 'phone', 'no vision model on this server, so phones read bills themselves');
+  const text = ['KOLKATA : 78', 'Item   Qty. Price   Amount', 'Chicken Katsu Ramen  1 475.00  475.00', 'Tiramisu (Classic)  1 275.00  275.00', 'Total Qty: 2  Sub Total  750.00', 'CGST 2.5%  18.75', 'SGST 2.5%  18.75', 'Round off  -0.50', 'Grand Total  787.00'].join('\n');
+  const r = await call('POST', `/api/sessions/${sid}/scan`, { text, confidence: 88 }, H.token);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.j.lines.map((l) => l.name), ['Chicken Katsu Ramen', 'Tiramisu (Classic)', 'CGST 2.5%', 'SGST 2.5%']);
+  assert.equal(r.j.scan.checked, true);
+  const junk = await call('POST', `/api/sessions/${sid}/scan`, { text: 'THANK YOU\nVISIT AGAIN' }, H.token);
+  assert.equal(junk.status, 422);
+  // the reader itself is served from here, long-cached, never from a third-party CDN
+  const w = await fetch(B + '/vendor/tesseract/worker.min.js');
+  assert.equal(w.status, 200);
+  assert.match(w.headers.get('cache-control'), /max-age=2592000/);
+  assert.equal((await fetch(B + '/vendor/tesseract/../../server/index.js')).status, 404);
+  assert.equal((await fetch(B + '/vendor/tesseract/core/../package.json')).status, 404);
+});

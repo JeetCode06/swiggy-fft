@@ -976,7 +976,7 @@ function renderBill() {
   if (!lines.length) {
     const art = `<div class="billart ${scanState.busy ? 'reading' : ''}" aria-hidden="true"><div class="paper"><i></i><i></i><i></i><i class="s"></i><i class="t"></i></div>${scanState.busy ? '<span class="beam"></span>' : ''}</div>`;
     el.innerHTML = isHost
-      ? `<div class="panel scanbox">${art}<h2>${scanState.busy ? 'Reading the bill…' : 'Scan the bill'}</h2>${scanState.busy ? '<p class="small mute" style="margin-top:4px">Usually under a minute. Then we check it adds up.</p>' : ''}
+      ? `<div class="panel scanbox">${art}<h2>${scanState.busy ? 'Reading the bill…' : 'Scan the bill'}</h2>${scanState.busy ? `<p class="small mute" id="scanProg" style="margin-top:4px">${esc(scanState.prog || 'Reading it, then checking it adds up.')}</p>` : ''}
           <div class="scanbtns">
             <label class="btn primary scanbtn ${scanState.busy ? 'busy' : ''}">${ic('camera', 20)} Take photo<input id="scanCam" type="file" accept="image/*" capture="environment" hidden ${scanState.busy ? 'disabled' : ''}></label>
             <label class="btn scanbtn ${scanState.busy ? 'busy' : ''}">${ic('image', 20)} From gallery<input id="scanFile" type="file" accept="image/*" hidden ${scanState.busy ? 'disabled' : ''}></label>
@@ -1063,8 +1063,21 @@ function bindBill() {
     if (!file) return;
     const again = (V.lines || []).some((l) => l.claims.length);
     if (again && !confirmTwice('rescan')) { toast('People have already tapped lines. Choose the photo again to start over.'); return; }
-    scanState = { busy: true, error: '' }; renderBill();
-    try { const { image, alt, original } = await preparePhoto(file); V = await api('POST', `/sessions/${SID}/scan`, { image, alt, original, replace: again }, SID); scanState = { busy: false, error: '' }; splitDraft.total = ''; }
+    scanState = { busy: true, error: '', prog: '' }; renderBill();
+    const prog = (t) => { scanState.prog = t; if ($('#scanProg')) $('#scanProg').textContent = t; };
+    try {
+      const { image, alt, original } = await preparePhoto(file);
+      let body = { image, alt, original, replace: again };
+      // No vision model on the server: read it here, on the phone (many times faster than the free server).
+      if (config.billReader === 'phone') {
+        try {
+          const { readOnPhone } = await import('/ocr.js');
+          const r = await readOnPhone([image, alt], (status, p) => prog(/recogniz/i.test(status) ? `Reading the bill… ${Math.round(p * 100)}%` : 'Getting the reader ready (the first time takes a little longer)…'));
+          body = { text: r.text, confidence: r.confidence, replace: again };
+        } catch (e) { console.warn('Reading on the phone failed, sending the photo instead:', e?.message || e); prog('Reading it on the server…'); }
+      }
+      V = await api('POST', `/sessions/${SID}/scan`, body, SID); scanState = { busy: false, error: '' }; splitDraft.total = '';
+    }
     catch (e) { scanState = { busy: false, error: e.message }; }
     render();
   });
