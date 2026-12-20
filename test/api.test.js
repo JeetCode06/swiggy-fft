@@ -389,6 +389,11 @@ test('history keeps what each person paid, saved and ate; plan again; past dinne
   await call('POST', `/api/sessions/${sid}/book`, { confirm: true, slotId: slot.slotId, date: day }, H.token);
   let v = (await call('POST', `/api/sessions/${sid}/line`, { name: 'Chicken Biryani', price: 320 }, H.token)).j;
   v = (await call('POST', `/api/sessions/${sid}/line`, { name: 'Raita', price: 60 }, H.token)).j;
+  for (const name of ['Total', 'Grand Total', 'Bill Total', 'Cash']) { // typed by hand, a total is still not a dish
+    const r = await call('POST', `/api/sessions/${sid}/line`, { name, price: 380 }, H.token);
+    assert.equal(r.status, 400, name);
+    assert.match(r.j.error, /not something anyone ate/);
+  }
   await call('POST', `/api/sessions/${sid}/claim`, { lineId: v.lines[0].id }, A.token);
   await call('POST', `/api/sessions/${sid}/claim`, { lineId: v.lines[1].id }, A.token);
   await call('POST', `/api/sessions/${sid}/claim`, { lineId: v.lines[1].id }, H.token);

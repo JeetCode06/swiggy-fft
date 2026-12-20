@@ -9,7 +9,7 @@ import { VENUES, fixtureSlots } from '../src/data/fixtures.js';
 import { DEMO_CATALOG } from '../src/data/demo-catalog.js';
 import { solve, switchReport, bestMealForPerson } from '../src/shared/solver.js';
 import { computeRewards } from '../src/shared/rewards.js';
-import { lineKind } from '../src/shared/billparse.js';
+import { lineKind, billLine } from '../src/shared/billparse.js';
 import { toPaise, TAX_RATE, DIETS, CUISINES, CRAVINGS } from '../src/shared/model.js';
 import { DISHES } from '../src/shared/catalog.js';
 import { parsePrefs, aiEnabled } from './ai.js';
@@ -851,6 +851,7 @@ async function api(req, res, u) {
         for (const p of s.people) p.orderDone = false;
       } else if (action === 'line') {
         needHost(s, req);
+        if ('name' in b && ['total', 'subtotal', 'pay'].includes(billLine(String(b.name || '')))) throw new HttpError(400, "That's the bill's total or a payment, not something anyone ate. Leave it out: the lines add up on their own");
         if (b.id) {
           const l = s.lines.find((x) => x.id === b.id);
           if (!l) throw new HttpError(404, 'That line is gone');

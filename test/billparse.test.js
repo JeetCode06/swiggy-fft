@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseBillText } from '../src/shared/billparse.js';
+import { parseBillText, fromStructured, billLine } from '../src/shared/billparse.js';
 
 // Text exactly as the OCR read a photographed bill.
 const OCR = `MY PLACE RESTAURANT
@@ -165,5 +165,59 @@ test('a bill on a menu: six dishes, water shared, "85.7%" read as 85.75, round-o
   ]);
   assert.equal(r.adjustPaise, 50);
   assert.equal(r.printedTotalPaise, 362200);
+  assert.deepEqual(r.warnings, []);
+});
+
+test('totals, subtotals and payments are never read as dishes, however the bill words them', () => {
+  const bill = (last) => parseBillText(`Chicken Biryani  1  260.00  260.00\nButter Naan  2  40.00  80.00\n${last}`);
+  for (const w of ['Total', 'Grand Tota1', 'T0TAL', 'Bill Total', 'BILL TOTAL', 'Net', 'NET :', 'Nett Amount', 'Final Amount', 'Final Total', 'Amount', 'Rounded Total', 'Gr. Total', 'G.Total', 'Order Total', 'Total (Incl. Taxes)', 'Total incl GST', 'Total Payable', 'Grand Total (INR)']) {
+    const r = bill(`${w}     340.00`);
+    assert.deepEqual(r.lines.map((l) => l.name), ['Chicken Biryani', 'Butter Naan'], w);
+    assert.equal(r.printedTotalPaise, 34000, `${w} is the printed total`);
+  }
+  for (const w of ['Taxable Amount', 'Taxable Value', 'Sub Total', 'Item Total']) {
+    const r = bill(`${w}     340.00`);
+    assert.equal(r.lines.length, 2, w);
+    assert.equal(r.subtotalPaise, 34000, `${w} is the subtotal`);
+  }
+  const paid = bill('CGST 2.5%  8.50\nSGST 2.5%  8.50\nGrand Total  357.00\nCash  500.00\nChange  143.00\nAmount Paid  357.00\nBalance  0.00\nUPI  357.00\nAmount in words 357');
+  assert.deepEqual(paid.lines.map((l) => l.name), ['Chicken Biryani', 'Butter Naan', 'CGST 2.5%', 'SGST 2.5%']);
+  assert.equal(paid.printedTotalPaise, 35700, 'cash handed over is not the total');
+  assert.deepEqual(paid.warnings, []);
+});
+
+test('dishes that share a word with bill words stay dishes', () => {
+  for (const d of ['Curd Rice', 'Grand Thali', 'Total Veg Pizza', 'Value Meal', 'Sub Sandwich', 'Food Platter', 'Pav Bhaji', 'Change Masala']) assert.equal(billLine(d), null, d);
+  const r = parseBillText('Curd Rice  1  90.00  90.00\nSub Sandwich  1  150.00  150.00\nGrand Thali  1  240.00  240.00\nTotal  480.00');
+  assert.equal(r.lines.length, 3);
+});
+
+test('"Total Tax" counts once: as the tax when it is the only tax line, ignored next to CGST and SGST', () => {
+  const only = parseBillText('Chicken Biryani  1  260.00  260.00\nButter Naan  2  40.00  80.00\nTotal Tax  17.00\nGrand Total  357.00');
+  assert.deepEqual(only.lines.map((l) => [l.name, l.kind, l.pricePaise]).slice(2), [['Tax', 'tax', 1700]]);
+  assert.deepEqual(only.warnings, []);
+  const both = parseBillText('Chicken Biryani  1  260.00  260.00\nButter Naan  2  40.00  80.00\nCGST 2.5%  8.50\nSGST 2.5%  8.50\nTotal Tax  17.00\nGrand Total  357.00');
+  assert.equal(both.lines.length, 4);
+  assert.deepEqual(both.warnings, []);
+});
+
+test('a total or subtotal under a label OCR mangled is left out when the sums prove it', () => {
+  const sub = parseBillText('Chicken Biryani  1  260.00  260.00\nButter Naan  2  40.00  80.00\nXyzzq  340.00\nCGST 2.5%  8.50\nSGST 2.5%  8.50\nGrand Total  357.00');
+  assert.deepEqual(sub.lines.map((l) => l.name), ['Chicken Biryani', 'Butter Naan', 'CGST 2.5%', 'SGST 2.5%']);
+  assert.equal(sub.subtotalPaise, 34000);
+  const tot = parseBillText('Chicken Biryani  1  260.00  260.00\nButter Naan  2  40.00  80.00\nCGST 2.5%  8.50\nSGST 2.5%  8.50\nGrnd Tl  357.00');
+  assert.equal(tot.lines.length, 4);
+  assert.equal(tot.printedTotalPaise, 35700);
+  assert.match(tot.notes.join(' '), /Grnd Tl" is the bill's total/);
+  // A platter that happens to cost what two other dishes do is still a dish.
+  assert.equal(parseBillText('Chicken Biryani  1  260.00  260.00\nButter Naan  2  40.00  80.00\nFamily Platter  1  340.00  340.00').lines.length, 3);
+  assert.equal(parseBillText('Chicken Biryani  1  260.00  260.00\nButter Naan  2  40.00  80.00\nFamily Platter  1  340.00  340.00\nGrand Total  680.00').lines.length, 3);
+});
+
+test('a vision model that lists totals as items or charges is corrected', () => {
+  const r = fromStructured({ items: [{ name: 'Chicken Biryani', qty: 1, amount: 260 }, { name: 'Butter Naan', qty: 2, amount: 80 }, { name: 'Sub Total', amount: 340 }, { name: 'Tolal', amount: 357 }], charges: [{ name: 'CGST 2.5%', amount: 8.5 }, { name: 'SGST 2.5%', amount: 8.5 }, { name: 'Total Tax', amount: 17 }, { name: 'Net Amount', amount: 357 }, { name: 'Cash', amount: 500 }], total: 0 });
+  assert.deepEqual(r.lines.map((l) => l.name), ['Chicken Biryani', 'Butter Naan', 'CGST 2.5%', 'SGST 2.5%']);
+  assert.equal(r.printedTotalPaise, 35700);
+  assert.equal(r.subtotalPaise, 34000);
   assert.deepEqual(r.warnings, []);
 });

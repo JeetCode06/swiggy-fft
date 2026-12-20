@@ -85,6 +85,7 @@ Reply with JSON only, in exactly this shape:
 - charges: taxes (CGST, SGST, VAT...), service charge, packing charge, each with its amount.
 - roundOff: the signed round-off amount, or 0. discount: total discount as a positive number, or 0.
 - subtotal and total: as printed (total = grand total / net payable).
+- Never put a total, subtotal, "Total Tax", amount in words, or a payment line (Cash, Card, UPI, Paid, Change, Balance) in items or charges.
 - taxIncluded: true only if the printed total does not add the taxes on top of the items.
 Copy names and numbers exactly as printed. Never invent, round or add lines.`;
 const geminiModels = () => [...new Set([process.env.GEMINI_MODEL, 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'].filter(Boolean))];
