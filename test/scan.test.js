@@ -124,3 +124,25 @@ test('a real bill with a hand\'s shadow across it: every dish and tax read, and 
     assert.deepEqual(r.warnings, []);
   } finally { await closeOcr(); }
 });
+
+test('a vision key that is set but rejected: the phone reads the bill instead, and the reason is reported', async () => {
+  const { scanBill, vision, visionUsable } = await import('../server/scan.js');
+  const realFetch = globalThis.fetch;
+  process.env.GEMINI_API_KEY = 'wrong-key'; process.env.GEMINI_MODEL = 'gemini-3.6-flash';
+  try {
+    assert.equal(visionUsable(), true);
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: { message: 'API key not valid. Please pass a valid API key.' } }), { status: 400 });
+    const t = Date.now();
+    const r = await scanBill(Buffer.from('bw'), 'image/png', { buffer: Buffer.from('colour'), mediaType: 'image/jpeg' }, null, { visionOnly: true });
+    assert.equal(r.tryPhone, true, 'no slow server OCR: the phone takes it from here');
+    assert.ok(Date.now() - t < 2000);
+    assert.match(vision.error, /HTTP 400: API key not valid/);
+    assert.equal(visionUsable(), false, 'while it keeps failing, phones read bills themselves');
+    // a working read clears it
+    globalThis.fetch = async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ZAATAR) }] } }] }), { status: 200 });
+    const ok = await scanBill(Buffer.from('bw'), 'image/png', { buffer: Buffer.from('colour'), mediaType: 'image/jpeg' }, null, { visionOnly: true });
+    assert.equal(ok.checked, true);
+    assert.equal(visionUsable(), true);
+    assert.equal(vision.error, null);
+  } finally { globalThis.fetch = realFetch; delete process.env.GEMINI_API_KEY; delete process.env.GEMINI_MODEL; }
+});

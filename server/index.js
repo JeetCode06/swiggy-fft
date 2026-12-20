@@ -12,6 +12,7 @@ import { computeRewards } from '../src/shared/rewards.js';
 import { lineKind, billLine, parseBillText } from '../src/shared/billparse.js';
 import { checksOut, readingWarnings } from '../src/shared/billread.js';
 import { createRequire } from 'node:module';
+import * as scanner from './scan.js';
 const require = createRequire(import.meta.url);
 import { toPaise, TAX_RATE, DIETS, CUISINES, CRAVINGS } from '../src/shared/model.js';
 import { DISHES } from '../src/shared/catalog.js';
@@ -549,7 +550,7 @@ async function api(req, res, u) {
   let r;
 
   if ((r = m('GET', /^\/api\/config$/)))
-    return send(res, 200, { locations: Object.values(LOCATIONS).map((l) => ({ id: l.id, label: l.label })), defaultLocation: live ? DEFAULT_LOCATION : null, mode: MODE, ai: aiEnabled(), billReader: process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY ? 'server' : 'phone', live: live?.status() || null, cuisines: CUISINES, cravings: CRAVINGS, diets: DIETS, taxRate: TAX_RATE, dishNames: [...new Set([...DISHES, ...VENUES.flatMap((v) => v.menu.map((i) => i.name)), ...(DEMO_FILL ? DEMO_CATALOG.flatMap((v) => v.menu.map((i) => i.name)) : [])])] });
+    return send(res, 200, { locations: Object.values(LOCATIONS).map((l) => ({ id: l.id, label: l.label })), defaultLocation: live ? DEFAULT_LOCATION : null, mode: MODE, ai: aiEnabled(), billReader: scanner.visionUsable() ? 'server' : 'phone', visionError: scanner.vision.error, live: live?.status() || null, cuisines: CUISINES, cravings: CRAVINGS, diets: DIETS, taxRate: TAX_RATE, dishNames: [...new Set([...DISHES, ...VENUES.flatMap((v) => v.menu.map((i) => i.name)), ...(DEMO_FILL ? DEMO_CATALOG.flatMap((v) => v.menu.map((i) => i.name)) : [])])] });
 
   if ((r = m('GET', /^\/api\/qr$/))) {
     const text = u.searchParams.get('text') || '';
@@ -880,6 +881,10 @@ async function api(req, res, u) {
           const p = parseBillText(b.text.slice(0, 20000));
           r = { ...p, source: 'ocr', checked: checksOut(p), lowConfidence: b.confidence != null && Number(b.confidence) < 55 };
           r.warnings = readingWarnings(r);
+          // A vision reading of this same photo that didn't add up: keep whichever of the two is better.
+          const v = s.visionDraft && Date.now() - s.visionDraft.at < 10 * 60e3 ? s.visionDraft.r : null;
+          if (v && v.lines.length && !r.checked && (v.lines.length >= r.lines.length || !r.lines.length)) r = v;
+          s.visionDraft = null;
           if (!r.lines.length) throw new HttpError(422, r.warnings[0] || "Couldn't find any dishes on that photo. Try again in better light, flat and close, or type the bill in.");
         }
         const m = String(b.image || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
@@ -887,7 +892,12 @@ async function api(req, res, u) {
         const { scanBill } = await import('./scan.js');
         const o = String(b.original || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
         const a = String(b.alt || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
-        if (!r) try { r = await scanBill(Buffer.from(m[2], 'base64'), m[1], o ? { buffer: Buffer.from(o[2], 'base64'), mediaType: o[1] } : null, a ? Buffer.from(a[2], 'base64') : null); } catch (e) { if (e?.status) throw new HttpError(e.status, e.message); console.warn('Scan failed:', String(e?.message || e).slice(0, 160)); throw new HttpError(422, "Couldn't read that photo. Try again, flat and in good light, or type the bill in"); }
+        if (!r) try { r = await scanBill(Buffer.from(m[2], 'base64'), m[1], o ? { buffer: Buffer.from(o[2], 'base64'), mediaType: o[1] } : null, a ? Buffer.from(a[2], 'base64') : null, { visionOnly: b.phoneCanRead === true }); } catch (e) { if (e?.status) throw new HttpError(e.status, e.message); console.warn('Scan failed:', String(e?.message || e).slice(0, 160)); throw new HttpError(422, "Couldn't read that photo. Try again, flat and in good light, or type the bill in"); }
+        if (r.tryPhone) { // the vision model couldn't settle it: the phone reads it now, and the better reading is kept
+          s.visionDraft = r.lines.length ? { r: { ...r, tryPhone: undefined }, at: Date.now() } : null;
+          putSession(s);
+          return send(res, 202, { tryPhone: true });
+        }
         if (!r.lines.length) throw new HttpError(422, r.warnings[0]);
         s.lines = r.lines.slice(0, 80).map(lineFrom);
         s.scan = { source: r.source, checked: !!r.checked, printedTotalPaise: r.printedTotalPaise, adjustPaise: r.adjustPaise, warnings: r.warnings, notes: r.notes || [], at: Date.now() };

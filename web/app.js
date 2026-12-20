@@ -1067,16 +1067,24 @@ function bindBill() {
     const prog = (t) => { scanState.prog = t; if ($('#scanProg')) $('#scanProg').textContent = t; };
     try {
       const { image, alt, original } = await preparePhoto(file);
-      let body = { image, alt, original, replace: again };
-      // No vision model on the server: read it here, on the phone (many times faster than the free server).
-      if (config.billReader === 'phone') {
-        try {
-          const { readOnPhone } = await import('/ocr.js');
-          const r = await readOnPhone([image, alt], (status, p) => prog(/recogniz/i.test(status) ? `Reading the bill… ${Math.round(p * 100)}%` : 'Getting the reader ready (the first time takes a little longer)…'));
-          body = { text: r.text, confidence: r.confidence, replace: again };
-        } catch (e) { console.warn('Reading on the phone failed, sending the photo instead:', e?.message || e); prog('Reading it on the server…'); }
+      const photo = { image, alt, original, replace: again };
+      const onPhone = async () => {
+        const { readOnPhone } = await import('/ocr.js');
+        const r = await readOnPhone([image, alt], (status, p) => prog(/recogniz/i.test(status) ? `Reading the bill… ${Math.round(p * 100)}%` : 'Getting the reader ready (the first time takes a little longer)…'));
+        return api('POST', `/sessions/${SID}/scan`, { text: r.text, confidence: r.confidence, replace: again }, SID);
+      };
+      let next = null;
+      // The server's vision model first, if it has a working one; if it can't settle the bill, the phone reads it
+      // (many times faster than the free server's own OCR). If the phone can't run the reader, the server does it all.
+      if (config.billReader === 'server') {
+        const r = await api('POST', `/sessions/${SID}/scan`, { ...photo, phoneCanRead: true }, SID);
+        if (!r.tryPhone) next = r;
       }
-      V = await api('POST', `/sessions/${SID}/scan`, body, SID); scanState = { busy: false, error: '' }; splitDraft.total = '';
+      if (!next) {
+        try { next = await onPhone(); }
+        catch (e) { if (e.status) throw e; console.warn('Reading on the phone failed, sending the photo instead:', e?.message || e); prog('Reading it on the server…'); next = await api('POST', `/sessions/${SID}/scan`, photo, SID); }
+      }
+      V = next; scanState = { busy: false, error: '' }; splitDraft.total = '';
     }
     catch (e) { scanState = { busy: false, error: e.message }; }
     render();

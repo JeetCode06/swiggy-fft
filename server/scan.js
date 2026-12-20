@@ -86,13 +86,22 @@ async function geminiRead(buffer, mediaType, hint = '') {
       signal: AbortSignal.timeout(30000),
     });
     if (res.status === 404) { last = new Error(`Gemini model ${model} not found`); continue; } // retired name: try the next
-    if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
+    if (!res.ok) { const why = await res.json().then((j) => j?.error?.message || '').catch(() => ''); throw new Error(`Gemini HTTP ${res.status}${why ? `: ${why}` : ''}`.slice(0, 200)); }
     const body = await res.json();
     const text = (body.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
     return JSON.parse(text.replace(/^\s*```(?:json)?|```\s*$/g, '').trim());
   }
   throw last || new Error('No Gemini model');
 }
+
+/**
+ * Is the vision model working? A key that's set but rejected (wrong key, no quota) shouldn't send every bill on a
+ * minute-long detour through the free server's OCR: while it's failing, phones read bills themselves.
+ */
+export const vision = { okAt: 0, failAt: 0, error: null };
+export const visionUsable = () => !!(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY) && !(vision.failAt > vision.okAt && Date.now() - vision.failAt < 30 * 60e3);
+const visionOk = () => { vision.okAt = Date.now(); vision.error = null; };
+const visionFail = (e) => { vision.failAt = Date.now(); vision.error = String(e?.message || e).slice(0, 200); };
 
 /** Tell a vision model what didn't add up in its first reading, so its second look goes to the right place. */
 const recheckHint = (r) => {
@@ -106,7 +115,7 @@ const recheckHint = (r) => {
  * @param alt a classic black-and-white copy, a second chance for OCR
  * @returns {{ lines, printedTotalPaise, adjustPaise, subtotalPaise, warnings, notes, source, checked }}
  */
-export async function scanBill(buffer, mediaType = 'image/jpeg', original = null, alt = null, { budgetMs = 70000 } = {}) {
+export async function scanBill(buffer, mediaType = 'image/jpeg', original = null, alt = null, { budgetMs = 70000, visionOnly = false } = {}) {
   const t0 = Date.now(), photo = original || { buffer, mediaType };
   const readings = [];
   const done = (r, source, extra = {}) => { const x = { ...r, source, checked: checksOut(r), ...extra }; readings.push(x); return x; };
@@ -119,6 +128,7 @@ export async function scanBill(buffer, mediaType = 'image/jpeg', original = null
   if (process.env.GEMINI_API_KEY) {
     try {
       const raw = await geminiRead(photo.buffer, photo.mediaType);
+      visionOk();
       if (raw?.readable === false) unreadable = true;
       const r = done(fromStructured(raw), 'gemini');
       if (r.checked) return r;
@@ -126,14 +136,17 @@ export async function scanBill(buffer, mediaType = 'image/jpeg', original = null
         const again = done(fromStructured(await geminiRead(photo.buffer, photo.mediaType, recheckHint(r))), 'gemini');
         if (again.checked) return again;
       }
-    } catch (e) { console.warn('Gemini could not read the bill, using another reader:', e.message); }
+    } catch (e) { visionFail(e); console.warn('Gemini could not read the bill, using another reader:', e.message); }
   }
   if (process.env.ANTHROPIC_API_KEY) {
     try {
       const r = done(fromStructured(await claudeRead(photo.buffer, photo.mediaType)), 'claude');
+      visionOk();
       if (r.checked) return r;
-    } catch (e) { console.warn('Claude could not read the bill, using offline OCR:', e.message); }
+    } catch (e) { visionFail(e); console.warn('Claude could not read the bill, using offline OCR:', e.message); }
   }
+  // The phone can read it itself, far quicker than this server: hand back what the vision model saw, if anything.
+  if (visionOnly) return { ...(pick() || { ...parseBillText(''), lines: [], warnings: [] }), tryPhone: true };
   // Offline OCR: the shadow-proof copy, the classic copy, each as one block (keeps columns in line) and then with
   // automatic layout (finds the bill among a printed menu's words). Stop as soon as a reading checks out.
   const copies = [buffer, alt].filter(Boolean);
