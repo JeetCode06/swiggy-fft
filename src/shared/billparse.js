@@ -8,10 +8,14 @@
 
 const SKIP = /\b(bill\s*no|bill\s*#|invoice|table|tbl|date|time|gstin|gst\s*no|fssai\w*|phone|ph\b|mob|mobile|cashier|captain|steward|waiter|server|guest|pax|covers|thank|visit|www|http|kot|order\s*no|token|counter|address|road|street|nagar|state code|hsn|sac\b|e\s*&\s*o|subject to)\b/i;
 const TOTAL = /\b(grand\s*total|net\s*(amount|total|payable|amt)|total\s*(amount|payable|due|amt)|amount\s*(payable|due)|bill\s*amount|to\s*pay|payable)\b|^\s*total\b/i;
+const STRONG = /\b(grand|net|nett|payable|final|bill\s*amount|to\s*pay)\b/i;
 const SUBTOTAL = /\b(sub\s*-?\s*total|item\s*total|food\s*total|gross\s*(amount|total)?|total\s*before)\b/i;
 const ADJUST = /\b(discount|disc\b|less\b|coupon|offer|promo|round(ed)?\s*(off|of)|roundoff|r\/o)\b/i;
 // Shared by everyone, evenly: taxes and charges, and water.
 const HEADER = /^\s*(item|items|description|particulars|qty|quantity|rate|price|amount|amt)(\s+(item|items|description|particulars|qty|quantity|rate|price|amount|amt|value))+\s*$/i;
+// "2   Item     Qty. Price Amount   i": the column heads, however OCR frames them. Above it is the restaurant's address.
+const HEADWORDS = /\b(item|items|description|particulars|qty|quantity|rate|price|amount|amt)\b/gi;
+const isHeader = (line) => !/\d[.,]\d{2}\b/.test(line) && (line.match(HEADWORDS) || []).length >= 3;
 
 const money = (s) => {
   // "1,380.00" -> 1380, "34.50" -> 34.5, "520" -> 520; OCR sometimes reads 0 as O.
@@ -42,7 +46,7 @@ function cleanEdges(raw) {
 }
 // GSTIN, FSSAI and other codes mixing letters and digits are never dishes.
 const CODE = /\b(?=[a-z\d]*\d)(?=[a-z\d]*[a-z])[a-z\d]{8,}\b/i;
-const QTYLINE = /\btotal\s*(qty|quantity|items?)\b|\bno\.?\s*of\s*items\b|\bitems?\s*:/i;
+const QTYLINE = /\b[t]?ota[l1i]?\s*(qty|qly|quy|oty|quantity|items?)\b|\bno\.?\s*of\s*items\b|\bitems?\s*:|\bq[tl]?[yv]\s*[:.]?\s*\d{1,3}\b.*\b(sub|total)\b|^\s*q[tl]?[yv]\s*[:.]\s*\d{1,3}\b/i;
 // Tax and charges are shared in proportion to what each person ate, never tapped like a dish.
 const CHARGE = /\b(c\s*gst|s\s*gst|i\s*gst|u\s*gst|gst|vat|cess|tax|service\s*(charge|chg|tax)|s\.?\s*c\.?\b|packing|packaging|parcel|container)\b/i;
 // Water is had by the whole table, so it is split evenly between everyone.
@@ -71,10 +75,10 @@ const near1 = (a, b) => { // edit distance at most 1
 };
 /** 'total' | 'subtotal' | 'pay' | 'taxsum' when the text is only bill words, else null. */
 export function billLine(text) {
-  const toks = String(text || '').toLowerCase().replace(/[0o](?=[a-z])|(?<=[a-z])0/g, 'o').replace(/(?<=[a-z])[1|!]/g, 'l').replace(/@/g, 'a')
+  const toks = String(text || '').toLowerCase().replace(/[0o](?=[a-z])|(?<=[a-z])0/g, 'o').replace(/(?<=[a-z])[1|!)\]]/g, 'l').replace(/@/g, 'a')
     .replace(/[^a-z0-9%]+/g, ' ').split(' ').filter((t) => t && !/^[\d.%]+$/.test(t));
   if (!toks.length) return null;
-  const fix = (t) => (t.length >= 5 && !BW_TOTAL.has(t) && !BW_SUB.has(t) ? CORE.find((w) => near1(t, w)) || t : t);
+  const fix = (t) => (BW_TOTAL.has(t) || BW_SUB.has(t) ? t : t.length >= 5 ? CORE.find((w) => near1(t, w)) || t : t.length === 4 && near1(t, 'total') ? 'total' : t);
   const words = toks.map(fix);
   const known = (t) => BW_TOTAL.has(t) || BW_SUB.has(t) || BW_PAY.has(t) || BW_TAX.has(t) || BW_WORDS.has(t) || t === 'qty' || t === 'quantity';
   if (!words.every(known)) return null;
@@ -93,14 +97,20 @@ export function parseBillText(text) {
   const skipped = [], notes = [];
   let last = null; // the dish just read, so "(Qtr)" on the next line joins its name
   const taxSums = []; // "Total Tax 34.00": the taxes added up, used only if the bill lists no tax lines
+  let grand = false, header = false, roundOff = false; // past the grand total: the footer (licence numbers, thanks) has no dishes
   for (const raw of String(text || '').split(/\r?\n/)) {
-    const line = cleanEdges(raw).replace(/₹|¥|£|€|\brs\.?(?=\s|\d)|\binr\b/gi, ' ').trim();
+    const line = cleanEdges(raw).replace(/[$§](?=\d+[.,]\d{2}\s*$)/, '5').replace(/₹|¥|£|€|©|®|¢|\brs\.?(?=\s|\d)|\binr\b/gi, ' ') // "$4.88" is a misread 54.88; "©3622.00" a misread ₹
+      .replace(/(\d[.,]\d{2})[^\w\s]{1,3}\s*$/, '$1').replace(/(\d)[,.]\s*$/, '$1').trim(); // "220.00°", "5.24,"
     if (!line || !/[a-z]/i.test(line)) { continue; }
+    if (isHeader(line) || HEADER.test(line)) { // everything above the column heads is the restaurant's name and address
+      if (!header) for (const l of lines.splice(0)) skipped.push(l.name);
+      header = true; last = null; continue;
+    }
     // The amount is the last number on the line, standing on its own (not the end of a code like "...G1Z7").
     const m = line.match(/(?:^|\s|:)([+-]?\s*\d[\d,]*(?:[.,]\d{1,2})?)\s*-?\s*$/);
     if (!m) {
       const words = tidy(line);
-      const wrapped = /^[a-z][a-z'&-]*( [a-z][a-z'&-]*){0,2}$/i.test(words) && words.length <= 22 && !NOTNAME.test(words);
+      const wrapped = /^\(?[a-z][a-z'&-]*\)?( \(?[a-z][a-z'&-]*\)?){0,2}$/i.test(words) && /[a-z]{3}/i.test(words) && words.length <= 22 && !NOTNAME.test(words) && !billLine(words); // "Ramen (CHICKEN)", not "Ee" off a ruled line
       if (last && (VARIANT.test(line) || wrapped) && !TOTAL.test(line) && !SUBTOTAL.test(line) && !SKIP.test(line) && !HEADER.test(line)) { last.name = `${last.name} ${titleCase(words)}`.slice(0, 60); last.kind = lineKind(last.name); } // "Packaged Drinking / Water"
       last = null; continue;
     }
@@ -115,10 +125,10 @@ export function parseBillText(text) {
     if (bl === 'pay') { skipped.push(raw.trim()); continue; }
     if (bl === 'taxsum') { taxSums.push(paise(Math.abs(amount))); continue; }
     if (bl === 'subtotal') { subtotalPaise = paise(Math.abs(amount)); continue; }
-    if (bl === 'total') { printedTotalPaise = Math.max(printedTotalPaise || 0, paise(Math.abs(amount))); continue; }
-    if (TOTAL.test(head) && !SUBTOTAL.test(head)) { printedTotalPaise = Math.max(printedTotalPaise || 0, paise(Math.abs(amount))); continue; }
+    if (bl === 'total') { printedTotalPaise = Math.max(printedTotalPaise || 0, paise(Math.abs(amount))); grand ||= STRONG.test(head); continue; }
+    if (TOTAL.test(head) && !SUBTOTAL.test(head)) { grand ||= STRONG.test(head); printedTotalPaise = Math.max(printedTotalPaise || 0, paise(Math.abs(amount))); continue; }
     if (SUBTOTAL.test(head)) { subtotalPaise = paise(Math.abs(amount)); continue; }
-    if (ADJUST.test(head)) { adjustPaise += /round/i.test(head) ? paise(amount) : -paise(Math.abs(amount)); continue; }
+    if (ADJUST.test(head)) { if (/round|r\/o/i.test(head)) { roundOff = true; adjustPaise += paise(amount); } else adjustPaise -= paise(Math.abs(amount)); continue; }
     if (SKIP.test(head) || CODE.test(head)) { skipped.push(raw.trim()); continue; }
     if (amount <= 0 || amount >= 100000) { if (amount > 0) skipped.push(raw.trim()); continue; } // licence numbers, phone numbers
     // A lone digit is almost always a stray mark; real prices have two digits or paise.
@@ -127,15 +137,18 @@ export function parseBillText(text) {
     let qty = 1;
     const tail = head.match(/\s(\d{1,2})\s+(\d[\d,]*(?:\.\d{1,2})?)\s*$/);
     if (tail && Math.abs(Number(tail[1]) * money(tail[2]) - amount) < 0.6) { qty = Number(tail[1]); head = head.slice(0, tail.index); }
+    // "Bone Marrow 1 5943.00 590.00": the rate was misread, but those are still the qty and rate columns, not the name
+    else if (tail && /[.,]\d{2}$/.test(tail[2]) && Number(tail[1]) >= 1 && head.slice(0, tail.index).match(/[a-z]{3}/i)) { qty = Number(tail[1]); head = head.slice(0, tail.index); }
     else { const q = head.match(/\s(?:x\s*)?(\d{1,2})\s*$/i); if (q && Number(q[1]) > 0 && Number(q[1]) <= 30 && head.slice(0, q.index).match(/[a-z]{3}/i)) { qty = Number(q[1]); head = head.slice(0, q.index); } }
     head = head.replace(/^\d{1,3}[.)]\s+/, ''); // "1." serial numbers
     { const sn = head.match(/^\d{1,3}\s+(?=.*[a-z]{4})/i); if (sn) head = head.slice(sn[0].length); } // "3 Chicken Biryani"; "7 Up" stays
-    let name = titleCase(tidy(head));
+    let name = titleCase(tidy(head).replace(/([a-z]{3,})([A-Z][a-z]{2,})/g, '$1 $2')); // "TantanmenRemen": OCR lost the space
     name = name.charAt(0).toUpperCase() + name.slice(1);
     const letters = name.replace(/[^a-z]/gi, '').length;
     // Names need a real word, and to be mostly letters (not a smudge read as "Ohh itn a—").
     const junk = name.replace(/[a-z\d\s.%@()&/+'-]/gi, '').length;
     if (letters < 2 || !(/[a-z]{3}/i.test(name) || /^\d{1,2} [a-z]{2}$/i.test(name)) || junk > letters * 0.3) { skipped.push(raw.trim()); continue; } // "7 Up" is a drink
+    if (grand && lineKind(name) === 'item') { skipped.push(raw.trim()); continue; }
     const pct = /\d\s*%/.test(name); // "CGST 2.5%", "Service Chg 5%", even when OCR smudges the letters
     const l = { name: name.slice(0, 60), qty, pricePaise: paise(amount), kind: lineKind(name, pct), tax: TAXNAME.test(name) || (pct && !/serv|svc|chg|charge/i.test(name)) };
     lines.push(l);
@@ -160,12 +173,31 @@ export function parseBillText(text) {
       notes.push('Tax is already included in the prices on this bill.');
     }
   }
-  const sum = lines.reduce((t, l) => t + l.pricePaise, 0) + adjustPaise;
-  const warnings = [];
-  if (!lines.length) warnings.push("Couldn't find any dishes on that photo. Try again in better light, flat and close, or type the bill in.");
-  else if (printedTotalPaise && Math.abs(sum - printedTotalPaise) > 100) warnings.push(`The lines add up to ₹${(sum / 100).toFixed(2)} but the bill says ₹${(printedTotalPaise / 100).toFixed(2)}. Check for a missed or misread line.`);
+  const warnings = arithmetic(lines, adjustPaise, printedTotalPaise, roundOff);
   for (const l of lines) delete l.tax;
   return { lines, printedTotalPaise, subtotalPaise, adjustPaise, warnings, skipped, notes };
+}
+
+/**
+ * The bill's own arithmetic, which a misread digit breaks: the lines, tax and round off come to the printed total
+ * (to the paisa when a round off is printed; within a rupee when the bill rounds without saying), and CGST equals
+ * SGST, as the law has it. Returns what doesn't hold, in words for the host.
+ */
+function arithmetic(lines, adjustPaise, printedTotalPaise, roundOffPrinted) {
+  const warnings = [];
+  if (!lines.length) { warnings.push("Couldn't find any dishes on that photo. Try again in better light, flat and close, or type the bill in."); return warnings; }
+  const rs = (p) => `₹${(p / 100).toFixed(2)}`;
+  const sum = lines.reduce((t, l) => t + l.pricePaise, 0) + adjustPaise;
+  // A bill that rounds without printing a round off rounds to the nearest rupee, so it can be off by up to 50 paise.
+  const tol = roundOffPrinted ? 1 : printedTotalPaise % 100 === 0 ? 50 : 1;
+  if (printedTotalPaise && Math.abs(sum - printedTotalPaise) > tol) warnings.push(`The lines add up to ${rs(sum)} but the bill says ${rs(printedTotalPaise)}. Check for a missed or misread line.`);
+  // Dishes are priced in whole rupees on most bills; one with paise among them is usually a misread digit.
+  const dishes = lines.filter((l) => l.kind !== 'tax');
+  const odd = dishes.filter((l) => l.pricePaise % 100 !== 0);
+  if (dishes.length >= 3 && odd.length && odd.length <= dishes.length * 0.2) for (const l of odd) warnings.push(`Check ${l.name}: ${rs(l.pricePaise)} has paise, but every other dish is in whole rupees.`);
+  const c = lines.find((l) => l.kind === 'tax' && /\bc\s*gst/i.test(l.name)), s = lines.find((l) => l.kind === 'tax' && /\bs\s*gst/i.test(l.name));
+  if (c && s && Math.abs(c.pricePaise - s.pricePaise) > 1) warnings.push(`CGST and SGST are always the same, but one reads ${rs(c.pricePaise)} and the other ${rs(s.pricePaise)}. Check them on the bill.`);
+  return warnings;
 }
 
 /**
@@ -202,7 +234,7 @@ function sumLines(lines, adjustPaise, printedTotal, found, notes) {
 export function fromStructured(o) {
   const num = (v) => { const n = typeof v === 'number' ? v : money(String(v ?? '').replace(/[₹\s]|rs\.?/gi, '')); return Number.isFinite(n) ? n : 0; };
   const nm = (v) => { const t = titleCase(tidy(String(v || ''))); return (t.charAt(0).toUpperCase() + t.slice(1)).slice(0, 60); };
-  const lines = [], notes = [];
+  const lines = [], notes = [], lineNotes = [];
   let total = num(o?.total) > 0 ? num(o.total) : 0, sub = num(o?.subtotal) > 0 ? num(o.subtotal) : 0;
   const taxSums = [];
   const billWord = (name, amount) => { // a total or payment the model put in the wrong list
@@ -215,6 +247,8 @@ export function fromStructured(o) {
     if (!name || amount <= 0 || billWord(name, amount)) continue;
     const qty = Math.min(50, Math.max(1, Math.round(num(it?.qty)) || 1));
     lines.push({ name, qty, pricePaise: paise(amount), kind: lineKind(name) });
+    const rate = num(it?.rate); // "2 x 260 = 500" means one of the three numbers was misread
+    if (rate > 0 && Math.abs(qty * rate - amount) > 1) lineNotes.push(`Check ${name}: ${qty} × ₹${rate} is ₹${(qty * rate).toFixed(2).replace(/\.00$/, '')}, but the line says ₹${amount}.`);
   }
   const taxes = [];
   for (const c of Array.isArray(o?.charges) ? o.charges : []) {
@@ -237,9 +271,7 @@ export function fromStructured(o) {
     const included = printedTotalPaise ? Math.abs(noTax - printedTotalPaise) <= 100 && Math.abs(all - printedTotalPaise) > 100 : o?.taxIncluded === true;
     if (included) { for (const t of taxes) lines.splice(lines.indexOf(t), 1); notes.push('Tax is already included in the prices on this bill.'); }
   }
-  const sum = lines.reduce((t, l) => t + l.pricePaise, 0) + adjustPaise;
-  const warnings = [];
-  if (!lines.length) warnings.push("Couldn't find any dishes on that photo. Try again in better light, flat and close, or type the bill in.");
-  else if (printedTotalPaise && Math.abs(sum - printedTotalPaise) > 100) warnings.push(`The lines add up to ₹${(sum / 100).toFixed(2)} but the bill says ₹${(printedTotalPaise / 100).toFixed(2)}. Check for a missed or misread line.`);
+  const warnings = arithmetic(lines, adjustPaise, printedTotalPaise, num(o?.roundOff) !== 0);
+  warnings.push(...lineNotes);
   return { lines, printedTotalPaise, subtotalPaise, adjustPaise, warnings, skipped: [], notes };
 }

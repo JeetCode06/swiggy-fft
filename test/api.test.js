@@ -480,3 +480,26 @@ test('a broken photo gets a friendly error, the server stays up, and the next re
   assert.equal(ok.status, 200);
   assert.equal(ok.j.lines.length, 9);
 });
+
+test('budgets stay private: others see "ready" and "tight", never the number; times that suit are saved', async () => {
+  const c = await call('POST', '/api/sessions', { hostName: 'Host', studentToken: await student() });
+  const sid = c.j.sessionId, H = c.j.me;
+  const A = (await call('POST', `/api/sessions/${sid}/join`, { name: 'Asha', studentToken: await student() })).j.me;
+  await call('PUT', `/api/sessions/${sid}/me`, { budget: 913, diet: 'nonveg', times: ['20:00', '20:30', 'nope', '25:00'] }, H.token);
+  await call('PUT', `/api/sessions/${sid}/me`, { budget: 137, diet: 'veg', wants: ['Chicken Biryani'] }, A.token);
+  const v = (await call('GET', `/api/sessions/${sid}`, null, H.token)).j;
+  const raw = JSON.stringify(v);
+  assert.ok(!raw.includes('137'), "Asha's budget never reaches the host's phone");
+  assert.equal(v.people.find((p) => p.name === 'Asha').ready, true);
+  assert.equal(v.people.find((p) => p.name === 'Host').budget, 913, 'you still see your own');
+  assert.deepEqual(v.people.find((p) => p.name === 'Host').times, ['20:00', '20:30']);
+  const mine = (await call('GET', `/api/sessions/${sid}`, null, A.token)).j;
+  assert.ok(!JSON.stringify(mine).includes('913'), "and the host's never reaches Asha's");
+});
+
+test('a remembered sign-in can be checked before anyone types a name', async () => {
+  const tok = await student();
+  assert.equal((await fetch(B + '/api/verify/me', { headers: { 'x-student': tok } })).status, 200);
+  assert.equal((await fetch(B + '/api/verify/me', { headers: { 'x-student': tok.slice(0, -2) + 'xx' } })).status, 401);
+  assert.equal((await fetch(B + '/api/verify/me')).status, 401);
+});

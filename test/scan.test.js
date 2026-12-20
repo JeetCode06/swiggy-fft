@@ -59,3 +59,68 @@ test('scanBill: Gemini first; a retired model name falls back; a rate limit fall
     assert.ok(r2.lines.length >= 5, `offline read ${r2.lines.length} lines`);
   } finally { globalThis.fetch = realFetch; delete process.env.GEMINI_API_KEY; delete process.env.GEMINI_MODEL; await closeOcr(); }
 });
+
+test('a vision reading that does not add up gets a second look, told by how much it was off', async () => {
+  const { scanBill } = await import('../server/scan.js');
+  const realFetch = globalThis.fetch, prompts = [];
+  process.env.GEMINI_API_KEY = 'test-key'; process.env.GEMINI_MODEL = 'gemini-3.6-flash';
+  const reply = (obj) => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(obj) }] } }] }), { status: 200 });
+  const misread = { ...ZAATAR, items: ZAATAR.items.map((i) => (i.name === 'Bone Marrow' ? { ...i, amount: 5943 } : i)) };
+  try {
+    let n = 0;
+    globalThis.fetch = async (url, init) => { prompts.push(JSON.parse(init.body).contents[0].parts[1].text); return reply(n++ ? ZAATAR : misread); };
+    const r = await scanBill(Buffer.from('bw'), 'image/png', { buffer: Buffer.from('colour'), mediaType: 'image/jpeg' });
+    assert.equal(r.source, 'gemini');
+    assert.equal(r.checked, true);
+    assert.equal(prompts.length, 2);
+    assert.match(prompts[1], /came to 8975\.00 but the printed total is 3622\.00/);
+    assert.equal(r.lines.find((l) => l.name === 'Bone Marrow').pricePaise, 59000);
+  } finally { globalThis.fetch = realFetch; delete process.env.GEMINI_API_KEY; delete process.env.GEMINI_MODEL; }
+});
+
+test('a photo the model calls unreadable is refused with a reason, never guessed', async () => {
+  const { scanBill, closeOcr } = await import('../server/scan.js');
+  const realFetch = globalThis.fetch;
+  process.env.GEMINI_API_KEY = 'test-key'; process.env.GEMINI_MODEL = 'gemini-3.6-flash';
+  const blank = fs.readFileSync(new URL('./fixtures/bill.png', import.meta.url)).subarray(0, 0);
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"readable":false,"items":[],"charges":[],"total":0}' }] } }] }), { status: 200 });
+    const white = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAG7buVgAAAABJRU5ErkJggg==', 'base64'); // a 1px white image
+    const r = await scanBill(white, 'image/png', { buffer: Buffer.from('colour'), mediaType: 'image/jpeg' }, null, { budgetMs: 0 });
+    assert.equal(r.lines.length, 0);
+    assert.match(r.warnings[0], /doesn't look like a readable bill/);
+    void blank;
+  } finally { globalThis.fetch = realFetch; delete process.env.GEMINI_API_KEY; delete process.env.GEMINI_MODEL; await closeOcr(); }
+});
+
+test('a misread digit breaks the bill\'s own arithmetic and is flagged, not passed as checked', async () => {
+  const { checksOut } = await import('../server/scan.js');
+  const good = fromStructured(ZAATAR);
+  assert.ok(checksOut(good));
+  // 85.75 read as 85.25 on one tax: within a rupee of the total, but CGST must equal SGST and a round off is printed
+  const bad = fromStructured({ ...ZAATAR, charges: [{ name: 'SGST 2.5%', amount: 85.75 }, { name: 'CGST 2.5%', amount: 85.25 }] });
+  assert.ok(!checksOut(bad));
+  assert.ok(bad.warnings.some((w) => /CGST and SGST are always the same/.test(w)));
+  assert.ok(bad.warnings.some((w) => /add up to ₹3621\.50 but the bill says ₹3622\.00/.test(w)));
+  // qty x rate that doesn't make the amount names the line
+  const rate = fromStructured({ items: [{ name: 'Chicken Biryani', qty: 2, rate: 260, amount: 500 }], charges: [], total: 500 });
+  assert.match(rate.warnings.join(' '), /Check Chicken Biryani: 2 × ₹260 is ₹520, but the line says ₹500/);
+});
+
+test('a real bill with a hand\'s shadow across it: every dish and tax read, and checked against its total', async () => {
+  const { scanBill, closeOcr } = await import('../server/scan.js');
+  // The phone's two clean-ups of test/fixtures/bills/wasabee-shadow.jpg (web/photo.js), as they arrive at the server.
+  const clean = fs.readFileSync(new URL('./fixtures/bills/wasabee-clean.png', import.meta.url));
+  const classic = fs.readFileSync(new URL('./fixtures/bills/wasabee-classic.png', import.meta.url));
+  try {
+    const r = await scanBill(clean, 'image/png', null, classic);
+    assert.equal(r.source, 'ocr');
+    assert.equal(r.checked, true);
+    assert.deepEqual(r.lines.map((l) => [l.pricePaise / 100, l.kind]), [[475, 'item'], [445, 'item'], [375, 'item'], [625, 'item'], [275, 'item'], [54.88, 'tax'], [54.88, 'tax']]);
+    assert.match(r.lines[0].name, /Chicken Katsu Ramen/);
+    assert.match(r.lines[3].name, /Ebi Tempura Sushi/);
+    assert.equal(r.printedTotalPaise, 230500);
+    assert.equal(r.adjustPaise, 24);
+    assert.deepEqual(r.warnings, []);
+  } finally { await closeOcr(); }
+});

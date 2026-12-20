@@ -43,7 +43,7 @@ const faces = (people, { max = 6, size = 's', dim = () => false, tick = () => fa
   const shown = people.slice(0, max), more = people.length - shown.length;
   return `<span class="faces ${size}" title="${esc(people.map((p) => p.name).join(', '))}">${shown.map((p) => `<span class="av ${size} ${dim(p) ? 'dim' : ''}" style="background:${colorFor(p.id || p.personId)}" aria-hidden="true">${esc((p.name || '?').trim().slice(0, 1).toUpperCase())}${tick(p) ? '<i class="bdg"></i>' : ''}</span>`).join('')}${more > 0 ? `<span class="av ${size} more">+${more}</span>` : ''}</span>`;
 };
-const isReady = (p) => !!(p.budget && p.diet);
+const isReady = (p) => p.ready ?? !!(p.budget && p.diet); // others' budgets never reach this phone
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -129,20 +129,31 @@ async function restaurantPage(sid) {
 // code on screen instead of emailing it. A verified browser remembers its token for the next group.
 function verifyBlock(el, onReady) {
   const saved = (() => { try { return JSON.parse(store.get('student') || 'null'); } catch { return null; } })();
+  let checked = false;
   const draw = (state) => {
     if (state.verified) {
       el.innerHTML = `<div class="verified"><span class="ic ok" aria-hidden="true">✓</span><div class="grow"><b>Verified student</b><div class="tiny mute">${esc(state.masked)}, ${esc(state.institution)}</div></div><button class="btn ghost sm" id="vReset">Use another email</button></div>`;
-      $('#vReset', el).onclick = () => { store.set('student', ''); draw({}); onReady(null); };
+      $('#vReset', el).onclick = () => { store.set('student', ''); store.set('myName', ''); store.set('studentEmail', ''); draw({}); onReady(null); }; // someone else on this phone
       onReady(state.studentToken, state);
+      // A remembered sign-in can go stale (an old browser, a reset server): check it now, not after they've typed their name.
+      if (!checked) {
+        checked = true;
+        fetch('/api/verify/me', { headers: { 'x-student': state.studentToken } }).then((r) => {
+          if (r.status !== 401 && r.status !== 403) return;
+          store.set('student', '');
+          draw({ email: store.get('studentEmail') || '', expired: true });
+        }).catch(() => { /* offline: try when they press the button */ });
+      }
       return;
     }
     el.innerHTML = `<label class="f" for="vEmail" style="margin-top:0">College email</label>
       <div class="row" style="flex-wrap:nowrap"><input id="vEmail" type="email" inputmode="email" autocomplete="email" placeholder="b250485cs@nitc.ac.in" value="${esc(state.email || '')}"><button class="btn sm" id="vSend" style="height:46px;white-space:nowrap">${state.challengeId ? 'Resend' : 'Send code'}</button></div>
+      ${state.expired && !state.challengeId ? '<p class="small mute" style="margin-top:6px">Your sign-in on this phone ran out. Send a new code to carry on.</p>' : ''}
       ${state.challengeId ? `<label class="f" for="vCode">Code sent to your college email</label><div class="row" style="flex-wrap:nowrap"><input id="vCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code"><button class="btn sm primary" id="vOk" style="height:46px">Verify</button></div><p class="democode">Demo code <b class="num">${esc(state.demoCode)}</b></p>` : ''}
       <p class="small" id="vErr" style="color:var(--bad)"></p>`;
     onReady(null);
     $('#vSend', el).onclick = async () => {
-      try { const r = await api('POST', '/verify/start', { email: $('#vEmail', el).value }); draw({ ...r, email: $('#vEmail', el).value }); $('#vCode', el)?.focus(); }
+      try { const email = $('#vEmail', el).value.trim(); const r = await api('POST', '/verify/start', { email }); store.set('studentEmail', email); draw({ ...r, email }); $('#vCode', el)?.focus(); }
       catch (e) { $('#vErr', el).textContent = e.message; }
     };
     $('#vEmail', el).onkeydown = (e) => { if (e.key === 'Enter') $('#vSend', el).click(); };
@@ -155,11 +166,15 @@ function verifyBlock(el, onReady) {
       $('#vCode', el).onkeydown = (e) => { if (e.key === 'Enter') ok(); };
     }
   };
-  draw(saved?.studentToken ? { verified: true, ...saved } : {});
+  draw(saved?.studentToken ? { verified: true, ...saved } : { email: store.get('studentEmail') || '' });
 }
-/** "You'll appear as Satrajit" (from the college email), with a Change link. Falls back to a name box. */
-function nameField(el, guess, id) {
-  let editing = !guess, value = guess || '';
+/**
+ * "You'll appear as Satrajit", with a Change link. The name is the one this phone used last time, else the one in the
+ * college email; with neither, a name box. Falls back to a name box.
+ */
+function nameField(el, fromEmail, id) {
+  const guess = store.get('myName') || fromEmail || '';
+  let editing = !guess, value = guess;
   const draw = (err) => {
     el.innerHTML = editing
       ? `<label class="f" for="${id}">Your name</label><input id="${id}" type="text" maxlength="30" autocomplete="given-name" value="${esc(value)}" placeholder="e.g. Satrajit">${err ? `<p class="small" style="color:var(--bad);margin-top:6px">${esc(err)}</p>` : ''}`
@@ -168,13 +183,21 @@ function nameField(el, guess, id) {
     else el.querySelector('button').onclick = () => { editing = true; draw(); $('#' + id).focus(); };
   };
   draw();
-  // typed(): only what the person changed; the server works out the email's name (and a surname initial on clashes) itself.
-  return { get: () => value.trim(), typed: () => (value.trim() && value.trim() !== guess ? value.trim() : ''), edit: (err) => { editing = true; draw(err); $('#' + id).focus(); } };
+  // typed(): anything but the email's own name, which the server works out itself (with a surname initial on clashes).
+  return {
+    get: () => value.trim(),
+    typed: () => (value.trim() && value.trim() !== fromEmail ? value.trim() : ''),
+    remember: () => { if (value.trim()) store.set('myName', value.trim()); },
+    edit: (err) => { editing = true; draw(err); $('#' + id).focus(); },
+  };
 }
 
 /** Server tokens live in memory; if the server restarted, ask to verify again. */
-async function withStudent(fn, retry) {
-  try { return await fn(); } catch (e) { if (e.status === 403 && /Verify/.test(e.message)) { store.set('student', ''); retry(); toast('Please verify your college email again.'); return null; } throw e; }
+async function withStudent(fn, retry, nf) {
+  try { return await fn(); } catch (e) {
+    if (e.status === 403 && /Verify/.test(e.message)) { nf?.remember(); store.set('student', ''); retry(); toast('Please verify your college email again. Your name is kept.'); return null; }
+    throw e;
+  }
 }
 
 let historyCache = null;
@@ -285,10 +308,11 @@ function landing() {
   });
   $('#go').onclick = guard(() => withStudent(async () => {
     if (!nf?.get()) { nf?.edit('Add your name.'); return; }
+    nf.remember();
     const r = await api('POST', '/sessions', { hostName: nf.typed(), title: $('#ht').value, studentToken: token, location: where === 'here' ? config.defaultLocation : where, place: where === 'here' ? place : null, date: plan.date, time: plan.time, again: againId || undefined });
     store.set('tok:' + r.sessionId, r.me.token);
     location.href = '/s/' + r.sessionId;
-  }, landing));
+  }, landing, nf));
 }
 
 // ---------------- session ----------------
@@ -361,10 +385,11 @@ async function joinScreen() {
     let r;
     try { r = await api('POST', `/sessions/${SID}/join`, { name: nf?.typed() || '', studentToken: token }); }
     catch (e) { if (e.status === 409 || e.status === 400) { nf?.edit(e.message); return; } throw e; }
+    nf?.remember();
     store.set('tok:' + SID, r.me.token);
     if (r.rejoined) toast("You're already in this group, so we signed you back in.");
     session(SID);
-  }, joinScreen));
+  }, joinScreen, nf));
 }
 
 function buildShell() {
@@ -509,14 +534,15 @@ function bindExit() {
   b.onclick = guard(async () => {
     if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = V.me.isHost ? 'Tap again to cancel the plan' : 'Tap again to leave'; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = V.me.isHost ? 'Cancel plan' : "I can't make it"; } }, 4000); return; }
     if (V.me.isHost) { V = await api('POST', `/sessions/${SID}/cancel`, {}, SID); render(); return; }
-    await api('POST', `/sessions/${SID}/leave`, {}, SID);
-    gone = true; store.set('tok:' + SID, '');
+    gone = true; // before the call: the group's own update would otherwise say the host took us off
+    try { await api('POST', `/sessions/${SID}/leave`, {}, SID); } catch (e) { gone = false; throw e; }
+    store.set('tok:' + SID, '');
     app.innerHTML = `<div class="panel empty"><div class="ill">👋</div><h2>You left ${esc(V.title)}</h2><p class="mute">The group has been told. Plans change.</p><a class="btn primary" href="/" style="margin-top:12px">Start a new group</a></div>`;
   });
 }
 
 function renderMembers() {
-  const ready = (p) => p.budget && p.diet;
+  const ready = isReady;
   $('#members').innerHTML = `<div class="row between"><h2>Who's coming</h2><span class="pill ${V.readyCount === V.people.length ? 'ok' : 'plain'}">${V.readyCount}/${V.people.length} ready</span></div>
     <div style="margin-top:6px">` +
     (V.notice && Date.now() - V.notice.at < 15 * 60e3 ? `<p class="small" style="color:var(--warn);margin:6px 0">${esc(V.notice.text)}</p>` : '') +
@@ -531,7 +557,13 @@ function renderMembers() {
 
 // ---------------- my choices ----------------
 const BUDGET_MIN = 50, BUDGET_MAX = 3000;
-let draft = { budget: 300, diet: null, cuisines: [], cravings: [], avoid: [], wants: [] };
+let draft = { budget: 300, diet: null, cuisines: [], cravings: [], avoid: [], wants: [], times: [] };
+const hhmm = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+const minutes = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+/** Times to offer around the plan: an hour before to an hour and a half after, every half hour. */
+const timeChoices = () => { const p = minutes(V.plan?.time || '20:00'); const out = []; for (let m = p - 60; m <= p + 90; m += 30) if (m >= 11 * 60 + 30 && m <= 23 * 60) out.push(hhmm(m)); return out; };
+/** Does a table time suit this person? No times picked means any time; otherwise within 15 minutes of one they picked. */
+const suits = (p, t) => !(p.times || []).length || p.times.some((x) => Math.abs(minutes(x) - minutes(t)) <= 15);
 let dirty = false;
 const DIET_LABEL = { veg: 'Vegetarian', egg: 'Eggetarian', jain: 'Jain', nonveg: 'Eats anything', meat: 'Non-veg only' };
 const DIET_HINT = { veg: 'No meat, fish or egg', egg: 'Vegetarian plus egg', jain: 'No onion, garlic or root veg', nonveg: 'Veg or non-veg, no restrictions', meat: 'Main dish must have meat or fish' };
@@ -576,7 +608,7 @@ function mountPrefs() {
   const el = $('#prefs');
   el.dataset.mounted = '1';
   const mine = V.people.find((p) => p.id === V.me.id);
-  if (mine?.budget) draft = { budget: mine.budget, diet: mine.diet, cuisines: mine.cuisines || [], cravings: mine.cravings || [], avoid: mine.avoid || [], wants: mine.wants || [] };
+  if (mine?.budget) draft = { budget: mine.budget, diet: mine.diet, cuisines: mine.cuisines || [], cravings: mine.cravings || [], avoid: mine.avoid || [], wants: mine.wants || [], times: mine.times || [] };
   el.innerHTML = `
     <h2>Your choices</h2>
     <label class="f" for="ask">Craving something? <span class="orhint">any one is enough</span></label>
@@ -595,9 +627,12 @@ function mountPrefs() {
     <label class="f" for="cuisQ">Cuisines <span class="orhint">any one is enough</span></label>
     <input id="cuisQ" type="search" class="psearch" placeholder="Search ${config.cuisines.length} cuisines: Arabian, Momos, Bengali…" autocomplete="off">
     <div class="chips" id="cuis"></div>
-    <label class="f" for="cravQ">Moods <span class="orhint">any one is enough</span></label>
-    <input id="cravQ" type="search" class="psearch" placeholder="Search ${config.cravings.length} moods: smoky, tangy, comfort…" autocomplete="off">
+    <label class="f" for="cravsQ">Moods <span class="orhint">any one is enough</span></label>
+    <input id="cravsQ" type="search" class="psearch" placeholder="Search ${config.cravings.length} moods: smoky, tangy, comfort…" autocomplete="off">
     <div class="chips" id="cravs"></div>
+    <label class="f">When suits you? <span class="orhint">any one is enough</span></label>
+    <div class="chips" id="times"></div>
+    <p class="tiny faint" id="timesNote"></p>
     <button class="btn primary block" id="save" style="margin-top:20px;height:50px">Save my choices</button>
     <p class="tiny faint" id="saveNote" style="text-align:center"></p>`;
   const touch = () => { dirty = true; $('#saveNote').textContent = 'Unsaved changes'; renderDock(); };
@@ -608,6 +643,9 @@ function mountPrefs() {
     $('#dietHint').textContent = draft.diet ? DIET_HINT[draft.diet] : '';
     drawPicker('cuis', config.cuisines, draft.cuisines, (c) => c);
     drawPicker('cravs', config.cravings, draft.cravings, cap);
+    const tc = [...new Set([...timeChoices(), ...draft.times])].sort();
+    $('#times').innerHTML = tc.map((t) => `<button class="chip" data-t="${t}" aria-pressed="${draft.times.includes(t)}">${esc(fmtTime(t))}</button>`).join('');
+    $('#timesNote').textContent = draft.times.length ? `The host sees which table times suit the most people.` : 'None picked: any time works for you.';
     $('#wants').innerHTML = [
       ...draft.wants.map((w, i) => `${i ? '<span class="orsep" aria-hidden="true">or</span>' : ''}<button class="chip on ${unseen(w) ? 'unseen' : ''}" data-w="${i}" aria-label="Remove ${esc(w)}">${esc(w)} <span aria-hidden="true">✕</span></button>`),
       ...draft.avoid.map((a, i) => `<button class="chip" data-a="${i}" aria-label="Remove not ${esc(a)}">Not ${esc(a)} <span aria-hidden="true">✕</span></button>`),
@@ -625,8 +663,9 @@ function mountPrefs() {
   const more = (e) => { const m = e.target.closest('[data-more]'); if (m) { pickerOpen[m.dataset.more] = !pickerOpen[m.dataset.more]; sync(); return true; } return false; };
   $('#cuis').onclick = (e) => { if (!more(e)) toggle('cuisines')(e); };
   $('#cravs').onclick = (e) => { if (!more(e)) toggle('cravings')(e); };
+  $('#times').onclick = (e) => { const b = e.target.closest('[data-t]'); if (!b) return; const t = b.dataset.t, i = draft.times.indexOf(t); if (i >= 0) draft.times.splice(i, 1); else draft.times.push(t); touch(); sync(); };
   $('#cuisQ').oninput = () => drawPicker('cuis', config.cuisines, draft.cuisines, (c) => c);
-  $('#cravQ').oninput = () => drawPicker('cravs', config.cravings, draft.cravings, cap);
+  $('#cravsQ').oninput = () => drawPicker('cravs', config.cravings, draft.cravings, cap);
   const note = (html, tone = 'mute') => { $('#askNote').innerHTML = html; $('#askNote').style.color = tone === 'ok' ? 'var(--ok)' : tone === 'warn' ? 'var(--warn)' : 'var(--ink-2)'; };
   let busy = false;
   const ask = async () => {
@@ -637,7 +676,10 @@ function mountPrefs() {
     try {
       // A dish picked straight from the suggestions is added as-is.
       const exact = dishList().find((d) => d.toLowerCase() === text.toLowerCase());
-      const r = exact ? { wants: [exact], understood: true, notes: [] } : await api('POST', '/parse', { text });
+      let r = exact ? { wants: [exact], understood: true, notes: [] } : await api('POST', '/parse', { text });
+      // "Chicken Katsu Ramen": a dish we don't know by name. Keep it whole rather than as bits ("Ramen", "chicken").
+      if (!exact && (r.notes || []).some((n) => /Didn't use/i.test(n)) && /^[a-z][a-z '&()-]{2,40}$/i.test(text) && text.split(/\s+/).length <= 5 && !/\b(under|below|upto|veg|vegan|jain|non|not|no|without|budget|rs|spicy|sweet)\b/i.test(text))
+        r = { wants: [text.replace(/\b[a-z]/g, (c) => c.toUpperCase())], understood: true, notes: [] };
       if (!r.understood) { note(esc((r.notes || [])[0] || "Couldn't find anything to use in that. Try a dish name or 'under 300'."), 'warn'); return; }
       const { got, notes } = applyParsed(r);
       note(`${got.length ? `Added: ${esc(got.join(', '))}.` : 'Already had all of that.'}${notes.length ? ` <span style="color:var(--warn)">${esc(notes.join(' '))}</span>` : ''}`, got.length ? 'ok' : 'mute');
@@ -657,7 +699,7 @@ const saveChoices = guard(async () => {
   if (!draft.diet) { toast('Pick what you eat first. Choose "Eats anything" if you have no restrictions.'); $('#diets').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   const pending = $('#ask')?.value.trim();
   if (pending) { toast('You typed something but didn\'t add it. Press Add first, or clear the box.'); $('#ask').focus(); return; }
-  V = await api('PUT', `/sessions/${SID}/me`, { budget: draft.budget, diet: draft.diet, cuisines: draft.cuisines, cravings: draft.cravings, avoid: draft.avoid, wants: draft.wants }, SID);
+  V = await api('PUT', `/sessions/${SID}/me`, { budget: draft.budget, diet: draft.diet, cuisines: draft.cuisines, cravings: draft.cravings, avoid: draft.avoid, wants: draft.wants, times: draft.times }, SID);
   dirty = false;
   $('#saveNote').innerHTML = `<span style="color:var(--ok)">${ic('check', 14)} Saved</span>`;
   render();
@@ -692,7 +734,7 @@ function venueCard(r, rank) {
     ? `<div class="offer ok" title="Student group reward${r.offerNudged ? ', with small upgrades that stay inside budgets' : ''}">${ic('gift', 17)}<b>${o.percent}% back</b><span>≈ ${rs(o.estReward)} for the table</span></div>`
     : `<div class="offer" title="Student group reward: unlocks with more verified students and spend">${ic('gift', 17)}<b>${o.percent}% back</b><span class="need">${o.needGuests ? `<span>${ic('users', 14)} +${o.needGuests}</span>` : ''}${o.needSpend ? `<span>${ic('rupee', 14)} +${rs(o.needSpend).slice(1)}</span>` : ''}</span><span class="tiny faint">to unlock</span></div>`) : '';
   // What the card shows instead of sentences: spend range, wishes met, diet check.
-  const tight = r.perPerson.filter((pp) => pp.budget && pp.cost / pp.budget > 0.9);
+  const tight = r.perPerson.filter((pp) => pp.tight ?? (pp.budget && pp.cost / pp.budget > 0.9));
   const wantN = r.perPerson.reduce((t, pp) => t + pp.satisfied.length + pp.missed.length, 0), gotN = r.perPerson.reduce((t, pp) => t + pp.satisfied.length, 0);
   const askVeg = r.perPerson.some((pp) => pp.dietUnverified);
   const facts = `<div class="facts">
@@ -703,12 +745,12 @@ function venueCard(r, rank) {
   return `<article class="venue ${isSel ? 'sel' : rank === 0 ? 'best' : ''}">
     <div class="top"><div>${flag}<h3>${esc(v.name)}</h3><div class="meta">${v.rating ? `<span class="rating">★ ${v.rating}</span>` : ''}<span>${esc((v.cuisines || []).join(', '))}</span>${v.area ? `<span>${esc(v.area)}</span>` : ''}${v.distance ? `<span>${esc(v.distance)}</span>` : ''}${menuBadge(v)}</div>${o || (v.offers || []).length ? `<div class="stack-offers" aria-label="Offers that stack">${o ? `<span class="pill reward-pill">${ic('gift', 14)}${o.percent}% student reward</span>` : ''}${(v.offers || []).map((x) => `${o ? '<span class="plus" aria-hidden="true">+</span>' : ''}<span class="pill plain">Dineout's ${esc(x)}</span>`).join('')}</div>` : ''}</div>
       <div class="fit"><b class="num">${r.compat}%</b><span>group fit</span></div></div>
-    <div class="body"><div class="plate" aria-label="Each person's likely spend">${r.perPerson.map((pp) => `<div class="who" title="${esc(pp.name)}: about ${rs(pp.cost)} of ${rs(pp.budget)}, ${pp.satisfied.length} of ${pp.satisfied.length + pp.missed.length} wishes">${av({ id: pp.personId, name: pp.name }, '', ringFor(pp.sat))}<span class="lbl">${esc(pp.name)}</span><span class="pc num">${rs(pp.cost)}</span></div>`).join('')}</div>
+    <div class="body"><div class="plate" aria-label="Each person's likely spend">${r.perPerson.map((pp) => `<div class="who" title="${esc(pp.name)}: about ${rs(pp.cost)}${pp.budget ? ` of ${rs(pp.budget)}` : ''}, ${pp.satisfied.length} of ${pp.satisfied.length + pp.missed.length} wishes">${av({ id: pp.personId, name: pp.name }, '', ringFor(pp.sat))}<span class="lbl">${esc(pp.name)}</span><span class="pc num">${rs(pp.cost)}</span></div>`).join('')}</div>
       ${facts}
       <div class="avail" data-avail="${esc(v.id)}">${availHtml(v.id)}</div>
       ${(v.menuImages || []).length ? `<div class="menupics" aria-label="Menu photos">${v.menuImages.slice(0, 8).map((m, i) => `<button class="pic" data-pics="${esc(v.id)}" data-i="${i}" aria-label="Open menu photo ${i + 1}"><img loading="lazy" src="${esc(m.url)}" alt="" onerror="const s=this.closest('.menupics');this.closest('.pic').remove();if(s&&!s.querySelector('.pic'))s.remove()"></button>`).join('')}<span class="tiny faint">Menu photos from Swiggy</span></div>` : ''}
       <details data-k="o-${esc(v.id)}" style="margin-top:12px"><summary>Details</summary><ul class="why">${r.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul><div class="orders">
-      ${r.perPerson.map((pp) => `<div class="order">${av({ id: pp.personId, name: pp.name }, 's')}<div class="items"><b>${esc(pp.name)}</b>${pp.meal.items.map((i) => `<div>${mark(i.diet)}${esc(i.name)}</div>`).join('')}<div class="prefs">${pp.satisfied.map((p) => `<span class="pill ok">${esc(p.label)}</span>`).join('')}${pp.missed.map((p) => `<span class="pill warn">${esc(p.note || `No ${p.label}`)}</span>`).join('')}</div></div><div class="cost">${rs(pp.cost)}<span>of ${rs(pp.budget)}</span></div></div>`).join('')}
+      ${r.perPerson.map((pp) => `<div class="order">${av({ id: pp.personId, name: pp.name }, 's')}<div class="items"><b>${esc(pp.name)}</b>${pp.meal.items.map((i) => `<div>${mark(i.diet)}${esc(i.name)}</div>`).join('')}<div class="prefs">${pp.satisfied.map((p) => `<span class="pill ok">${esc(p.label)}</span>`).join('')}${pp.missed.map((p) => `<span class="pill warn">${esc(p.note || `No ${p.label}`)}</span>`).join('')}</div></div><div class="cost">${rs(pp.cost)}${pp.budget ? `<span>of ${rs(pp.budget)}</span>` : ''}</div></div>`).join('')}
       </div>${v.source === 'live' && v.menuSource === 'structured' ? '<p class="tiny faint" style="margin-top:8px">Dish prices come from this restaurant\'s Swiggy delivery menu. Dine-in prices can differ. Egg dishes count as non-veg, and Jain can\'t be checked.</p>' : ''}</details></div>
     ${offer}
     ${V.stage === 'gather' ? voteFoot(r, isSel) : ''}
@@ -765,7 +807,7 @@ function renderResults() {
   let html = searchBar + liveBanner + crewCard + `<div class="reshead"><h2>${ranked.length ? `${ranked.length} place${ranked.length > 1 ? 's work' : ' works'} for everyone` : 'Nothing works for everyone yet'}</h2>
       <div class="chosen">${faces(V.people, { dim: (p) => !isReady(p), tick: isReady, max: 8 })}<span class="small mute">${V.readyCount}/${V.people.length} chosen</span></div></div>
     ${ranked.length ? `<div class="pickbar ${V.me.isHost && V.readyCount === V.people.length ? 'go' : ''}">${ic('crown', 16)}${hostP ? av(hostP, 's') : ''}<span><b>${V.me.isHost ? 'You pick' : `${esc(hostP?.name || 'Host')} picks`}</b></span><span class="grow"></span>${ic('up', 15)}${faces(V.people, { size: 'xs', dim: (p) => !votedIds.has(p.id), max: 8 })}<span class="small mute">${votedIds.size}/${V.people.length}</span></div>` : ''}`;
-  html += ranked.length ? ranked.map(venueCard).join('') : `<div class="switch bad"><h3>No place meets every budget and diet yet.</h3>${(V.unlock || []).length ? `<div class="fixes">${[...new Map([...V.unlock].sort((x, y) => x.need - y.need).map((h) => [h.name, h])).values()].map((h) => { const p = V.people.find((x) => x.name === h.name) || { id: h.name, name: h.name }; return `<div class="fix">${av(p, 's')}<b>${esc(h.name)}</b><span class="from">${rs(h.has)}</span>${ic('arrow', 14)}<b class="num">${rs(h.need)}</b><span class="opens">opens ${esc(h.venueName)}</span></div>`; }).join('')}</div>` : ''}</div>`;
+  html += ranked.length ? ranked.map(venueCard).join('') : `<div class="switch bad"><h3>No place meets every budget and diet yet.</h3>${(V.unlock || []).length ? `<div class="fixes">${[...new Map([...V.unlock].sort((x, y) => x.need - y.need).map((h) => [h.name, h])).values()].map((h) => { const p = V.people.find((x) => x.name === h.name) || { id: h.name, name: h.name }; return `<div class="fix">${av(p, 's')}<b>${esc(h.name)}</b>${h.has ? `<span class="from">${rs(h.has)}</span>` : '<span class="from">needs</span>'}${ic('arrow', 14)}<b class="num">${rs(h.need)}</b><span class="opens">opens ${esc(h.venueName)}</span></div>`; }).join('')}</div>` : ''}</div>`;
   if (rejected.length) {
     html += `<details class="out" data-k="out"><summary>${rejected.length} place${rejected.length > 1 ? 's' : ''} ruled out, and why</summary><div style="margin-top:8px">${rejected.map((r) => `<div class="v"><b>${esc(r.venue.name)}</b>${r.blockers.map((b) => `<div class="small mute">${esc(b.name)}: ${esc(b.reason)}</div>`).join('')}</div>`).join('')}</div></details>`;
   }
@@ -861,9 +903,14 @@ function renderBook() {
     if (slotState.venueId !== v.id) slotState = { date: V.plan?.date && V.plan.date >= today() ? V.plan.date : today(), slots: null, slotId: null, venueId: v.id, auto: true };
     const allReady = V.readyCount === V.people.length;
     const slot = slotState.slots?.find((s) => String(s.slotId) === String(slotState.slotId));
+    const timed = V.people.some((p) => (p.times || []).length);
+    const slotTime = (s) => (s.reservationTime ? new Date(s.reservationTime * 1000).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }) : null);
+    const suitN = (s) => { const t = slotTime(s); return t ? V.people.filter((p) => suits(p, t)).length : V.people.length; };
+    const away = slot && timed ? V.people.filter((p) => !suits(p, slotTime(slot) || '00:00')) : [];
     el.innerHTML = `<div class="panel"><h2>Book a table at ${esc(v.name)}</h2><div class="row" style="gap:8px;margin-top:8px">${faces(V.people, { max: 8 })}<span class="small mute">Table for ${V.people.length}</span></div>
       <div class="seg wrap" role="tablist" style="margin-top:14px">${[0, 1, 2, 3, 4, 5, 6].map((n) => { const d = addDays(today(), n); return `<button role="tab" data-d="${d}" class="${d === slotState.date ? 'on' : ''}" aria-selected="${d === slotState.date}">${dayLabel(d, n)}</button>`; }).join('')}</div>
-      ${slotState.slots ? (slotState.slots.length ? slotGroups(slotState.slots).map(([g, list]) => `<p class="small mute" style="margin:14px 0 0;font-weight:600">${esc(g)}</p><div class="slots" style="margin-top:8px">${list.map((s) => `<button class="slot ${String(s.slotId) === String(slotState.slotId) ? 'on' : ''}" data-s="${esc(s.slotId)}" ${s.availableInventory <= 0 ? 'disabled aria-label="' + esc(s.displayTime) + ', full"' : ''}>${esc(s.displayTime)}</button>`).join('')}</div>`).join('') : '<p class="mute small" style="margin:14px 0">No tables left this day. Try another day.</p>') : '<p class="faint small" style="margin:14px 0">Finding free tables…</p>'}
+      ${slotState.slots ? (slotState.slots.length ? slotGroups(slotState.slots).map(([g, list]) => `<p class="small mute" style="margin:14px 0 0;font-weight:600">${esc(g)}</p><div class="slots" style="margin-top:8px">${list.map((s) => { const n = suitN(s); return `<button class="slot ${String(s.slotId) === String(slotState.slotId) ? 'on' : ''}" data-s="${esc(s.slotId)}" ${s.availableInventory <= 0 ? 'disabled aria-label="' + esc(s.displayTime) + ', full"' : `aria-label="${esc(s.displayTime)}, suits ${n} of ${V.people.length}"`}>${esc(s.displayTime)}${timed ? `<span class="suit ${n === V.people.length ? 'all' : ''}">${n}/${V.people.length}</span>` : ''}</button>`; }).join('')}</div>`).join('') : '<p class="mute small" style="margin:14px 0">No tables left this day. Try another day.</p>') : '<p class="faint small" style="margin:14px 0">Finding free tables…</p>'}
+      ${away.length ? `<p class="small row" style="color:var(--warn);gap:8px">${faces(away, { size: 'xs' })}${esc(fmtTime(slotTime(slot)))} doesn't suit ${esc(andList(away.map((p) => p.name)))}</p>` : slot && timed ? `<p class="small row" style="color:var(--ok);gap:6px">${ic('check', 14)}${esc(slot.displayTime)} suits everyone</p>` : ''}
       ${allReady ? '' : `<p class="small row" style="color:var(--warn);gap:8px">${faces(V.people.filter((p) => !isReady(p)), { size: 'xs' })}Still choosing</p>`}
       <button class="btn primary block" id="bk" style="height:50px" ${slotState.slotId && allReady ? '' : 'disabled'}>${slot ? `Book for ${V.people.length} at ${esc(slot.displayTime)}` : 'Pick a time'}</button>
       ${config.mode === 'fixture' ? '<p class="tiny faint" style="text-align:center;margin-top:8px">Demo booking. No real reservation is made.</p>' : ''}</div>`;
@@ -892,7 +939,8 @@ const loadSlots = guard(async () => {
   if (slotState.auto && !slotState.slotId && V.plan && want.date === V.plan.date) {
     const target = new Date(`${V.plan.date}T${V.plan.time}:00+05:30`).getTime() / 1000;
     const free = slotState.slots.filter((x) => x.availableInventory > 0 && x.reservationTime);
-    const best = free.sort((a, b) => Math.abs(a.reservationTime - target) - Math.abs(b.reservationTime - target))[0];
+    const n = (x) => { const t = new Date(x.reservationTime * 1000).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }); return V.people.filter((p) => suits(p, t)).length; };
+    const best = free.sort((a, b) => n(b) - n(a) || Math.abs(a.reservationTime - target) - Math.abs(b.reservationTime - target))[0]; // suits the most people, then nearest the plan
     if (best) slotState.slotId = String(best.slotId);
   }
   slotState.auto = false;
@@ -928,7 +976,7 @@ function renderBill() {
   if (!lines.length) {
     const art = `<div class="billart ${scanState.busy ? 'reading' : ''}" aria-hidden="true"><div class="paper"><i></i><i></i><i></i><i class="s"></i><i class="t"></i></div>${scanState.busy ? '<span class="beam"></span>' : ''}</div>`;
     el.innerHTML = isHost
-      ? `<div class="panel scanbox">${art}<h2>${scanState.busy ? 'Reading the bill…' : 'Scan the bill'}</h2>${scanState.busy ? '<p class="small mute" style="margin-top:4px">Up to half a minute</p>' : ''}
+      ? `<div class="panel scanbox">${art}<h2>${scanState.busy ? 'Reading the bill…' : 'Scan the bill'}</h2>${scanState.busy ? '<p class="small mute" style="margin-top:4px">Usually under a minute. Then we check it adds up.</p>' : ''}
           <div class="scanbtns">
             <label class="btn primary scanbtn ${scanState.busy ? 'busy' : ''}">${ic('camera', 20)} Take photo<input id="scanCam" type="file" accept="image/*" capture="environment" hidden ${scanState.busy ? 'disabled' : ''}></label>
             <label class="btn scanbtn ${scanState.busy ? 'busy' : ''}">${ic('image', 20)} From gallery<input id="scanFile" type="file" accept="image/*" hidden ${scanState.busy ? 'disabled' : ''}></label>
@@ -936,6 +984,7 @@ function renderBill() {
           ${scanState.error ? `<p class="small" style="color:var(--bad);margin-top:10px">${esc(scanState.error)}</p>` : ''}
           <div class="tips" aria-label="Photo tips"><span>Flat</span><span>Good light</span><span>Whole bill</span></div>
           <button class="linkbtn" id="typeBill" style="margin-top:6px">Type it in instead</button>
+          ${scanState.busy ? '' : '<button class="linkbtn" id="sampleBill" style="margin-top:2px">No bill handy? Try a sample bill</button>'}
           ${lineEdit === 'new' ? lineForm(null) : ''}</div>`
       : `<div class="panel waitbill"><h2>Waiting for the bill</h2>
           <ol class="flow3">
@@ -950,7 +999,8 @@ function renderBill() {
   const unclaimed = lines.filter((l) => !isTax(l) && !l.everyone && !l.claims.length);
   const taxes = lines.filter(isTax), taxSum = taxes.reduce((t, l) => t + l.pricePaise, 0);
   const sum = lines.reduce((t, l) => t + l.pricePaise, 0) + (V.scan?.adjustPaise || 0);
-  const printed = V.scan?.printedTotalPaise;
+  const typedTotal = Math.round(Number(splitDraft.total) * 100) || null;
+  const printed = V.scan?.printedTotalPaise || typedTotal;
   const mineTotal = shareOf(me);
   const row = (l) => {
     const who = l.everyone ? all : l.claims, mine = who.includes(me);
@@ -971,7 +1021,8 @@ function renderBill() {
   const doneN = V.people.filter((p) => p.orderDone).length;
   el.innerHTML = `<div class="panel">
       <div class="row between"><h2>Tap what you had</h2>${isHost ? `<span class="rescan">Rescan <label class="iconbtn" title="Take a new photo">${ic('camera')}<input id="scanCam" type="file" accept="image/*" capture="environment" hidden></label><label class="iconbtn" title="Choose from gallery">${ic('image')}<input id="scanFile" type="file" accept="image/*" hidden></label></span>` : ''}</div>
-      ${(V.scan?.warnings || []).length && isHost ? `<div class="switch compact warn" style="margin-top:10px">${V.scan.warnings.map((w) => `<p class="small">${esc(w)}</p>`).join('')}</div>` : ''}
+      ${(V.scan?.warnings || []).length && isHost ? `<div class="switch compact warn" style="margin-top:10px"><p class="small"><b>Check this bill before anyone pays.</b></p>${V.scan.warnings.map((w) => `<p class="small">${esc(w)}</p>`).join('')}<p class="tiny mute" style="margin-top:6px">Tap Edit on a line to fix it, add one the scan missed, or rescan.</p></div>`
+        : V.scan?.checked ? `<p class="small row scanok" style="gap:6px;margin-top:8px;flex-wrap:nowrap;align-items:flex-start">${ic('check', 14)}Read and checked: every line, tax and round off adds up to the bill's total.</p>` : ''}
       ${(V.scan?.notes || []).map((n) => `<p class="small row" style="color:var(--ok);gap:6px;margin-top:8px">${ic('check', 14)}${esc(n)}</p>`).join('')}
       <div class="mytotal">${av(meP || { id: me, name: '?' }, 's')}<span class="lbl">Your part so far</span><b class="num">${rs2(mineTotal)}</b></div>
       <div class="blines">${lines.filter((l) => !isTax(l)).map(row).join('')}</div>
@@ -1008,16 +1059,21 @@ function lineForm(l) {
 
 function bindBill() {
   const el = $('#bill');
-  for (const f of [$('#scanFile'), $('#scanCam')].filter(Boolean)) f.onchange = guard(async () => {
-    const file = f.files?.[0];
+  const scan = guard(async (file) => {
     if (!file) return;
     const again = (V.lines || []).some((l) => l.claims.length);
     if (again && !confirmTwice('rescan')) { toast('People have already tapped lines. Choose the photo again to start over.'); return; }
     scanState = { busy: true, error: '' }; renderBill();
-    try { const { image, original } = await preparePhoto(file); V = await api('POST', `/sessions/${SID}/scan`, { image, original, replace: again }, SID); scanState = { busy: false, error: '' }; splitDraft.total = ''; }
+    try { const { image, alt, original } = await preparePhoto(file); V = await api('POST', `/sessions/${SID}/scan`, { image, alt, original, replace: again }, SID); scanState = { busy: false, error: '' }; splitDraft.total = ''; }
     catch (e) { scanState = { busy: false, error: e.message }; }
     render();
   });
+  for (const f of [$('#scanFile'), $('#scanCam')].filter(Boolean)) f.onchange = () => scan(f.files?.[0]);
+  // For a demo without a bill: a real one (a ramen place, a hand's shadow across it), read the same way as a photo.
+  if ($('#sampleBill')) $('#sampleBill').onclick = async () => {
+    try { const r = await fetch('/demo/sample-bill.jpg'); if (!r.ok) throw new Error(); scan(new File([await r.blob()], 'sample-bill.jpg', { type: 'image/jpeg' })); }
+    catch { toast("Couldn't load the sample bill"); }
+  };
   if ($('#typeBill')) $('#typeBill').onclick = () => { lineEdit = 'new'; renderBill(); $('#lfName')?.focus(); };
   if ($('#addLine')) $('#addLine').onclick = () => { lineEdit = 'new'; renderBill(); $('#lfName')?.focus(); };
   if ($('#lfCancel')) $('#lfCancel').onclick = () => { lineEdit = null; renderBill(); };
@@ -1044,7 +1100,7 @@ function bindBill() {
   for (const b of $$('[data-edit]', el)) b.onclick = () => { lineEdit = b.dataset.edit; renderBill(); $('#lfName')?.focus(); };
   if ($('#oFin')) $('#oFin').onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/orders-done`, { done: true }, SID); render(); });
   if ($('#oUndo')) $('#oUndo').onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/orders-done`, { done: false }, SID); render(); });
-  if ($('#bTotal')) $('#bTotal').oninput = (e) => (splitDraft.total = e.target.value);
+  if ($('#bTotal')) $('#bTotal').oninput = (e) => { splitDraft.total = e.target.value; if (!V.scan?.printedTotalPaise) renderBill(); }; // no total on the photo: check against the typed one
   for (const b of $$('[data-sm]', el)) b.onclick = () => { splitDraft.mode = b.dataset.sm; renderBill(); };
   if ($('#bSplit')) $('#bSplit').onclick = guard(async () => {
     const btn = $('#bSplit'), err = $('#bErr');

@@ -282,9 +282,31 @@ const needHost = (s, req) => {
 };
 
 function sanitisePerson(p, me) {
-  const { token: _t, student, ...rest } = p;
+  const { token: _t, student, budget, ...rest } = p;
   // Everyone sees that a member is a verified student and where from; only you see your own masked email.
-  return { ...rest, verified: !!student, institution: student?.institution || null, ...(me && me.id === p.id && student ? { maskedEmail: student.masked } : {}) };
+  // Budgets are private: others only see whether you're ready.
+  const mine = me && me.id === p.id;
+  return { ...rest, ...(mine ? { budget } : {}), ready: !!(budget && p.diet), verified: !!student, institution: student?.institution || null, ...(mine && student ? { maskedEmail: student.masked } : {}) };
+}
+
+/**
+ * "Your budget stays private" holds in what the server sends too: other people's budgets, headroom and the rupee
+ * figure in their "over ₹300" notes are taken out. A coarse "tight" flag stays, so the card can still say so.
+ */
+function privateFor(me, r) {
+  if (!r) return r;
+  const meId = me?.id;
+  const over = (t) => String(t || '').replace(/,? over (your )?₹[\d,]+(\.\d+)?/g, ', over their budget');
+  return {
+    ...r,
+    perPerson: (r.perPerson || []).map((x) => {
+      if (x.personId === meId) return x;
+      const { budget, headroom: _h, ...rest } = x;
+      return { ...rest, tight: budget ? x.cost / budget > 0.9 : false, missed: (rest.missed || []).map((m) => (m.note ? { ...m, note: over(m.note) } : m)) };
+    }),
+    blockers: (r.blockers || []).map((b) => (b.personId === meId ? b : { ...b, reason: over(b.reason) })),
+    why: (r.why || []).filter((w) => !/^Tightest budget is /.test(w) || (me && w.startsWith(`Tightest budget is ${me.name}'s`))),
+  };
 }
 
 function view(s, req) {
@@ -295,7 +317,7 @@ function view(s, req) {
   }
   const people = readyPeople(s);
   const solution = applyVotes(s, solveCached(people, venuePool(s)));
-  const selected = s.selectedVenueId ? [...solution.ranked, ...solution.rejected].find((r) => r.venue.id === s.selectedVenueId) : null;
+  const selected = privateFor(me, s.selectedVenueId ? [...solution.ranked, ...solution.rejected].find((r) => r.venue.id === s.selectedVenueId) : null);
   return {
     id: s.id,
     title: s.title,
@@ -306,8 +328,8 @@ function view(s, req) {
     readyCount: people.length,
     solution: {
       top: solution.top?.venue.id || null,
-      ranked: solution.ranked,
-      rejected: solution.rejected,
+      ranked: solution.ranked.map((r) => privateFor(me, r)),
+      rejected: solution.rejected.map((r) => privateFor(me, r)),
     },
     selectedVenueId: s.selectedVenueId,
     selected,
@@ -337,7 +359,7 @@ function view(s, req) {
     again: me?.isHost && s.stage === 'gather' ? s.again || null : null,
     menuForBill: billMenu(s),
     pickProblem: s.selectedVenueId && selected && !selected.feasible && s.stage === 'gather' ? selected.blockers.map((b) => `${b.name}: ${b.reason}`) : null,
-    unlock: !solution.ranked.length && solution.rejected.length && s.stage === 'gather' ? unlockHints(people, venuePool(s), solution) : [],
+    unlock: !solution.ranked.length && solution.rejected.length && s.stage === 'gather' ? unlockHints(people, venuePool(s), solution).map((h) => (me && h.name === me.name ? h : { ...h, has: null })) : [],
     votes: votesOf(s),
     crew: crewMemory(s, me),
     archived: !!s.archived,
@@ -513,6 +535,8 @@ const myPrefsFromBody = (b, prev = {}) => {
   if ('cravings' in b) out.cravings = list(b.cravings, CRAVINGS);
   if ('avoid' in b) out.avoid = list(b.avoid, CRAVINGS).filter((c) => !(out.cravings || []).includes(c));
   if ('wants' in b) out.wants = list(b.wants).map((w) => w.slice(0, 60));
+  // Times that suit you (any one is fine); none means any time.
+  if ('times' in b) out.times = [...new Set((Array.isArray(b.times) ? b.times : []).map(String).filter((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)))].sort().slice(0, 8);
   return out;
 };
 
@@ -546,6 +570,13 @@ async function api(req, res, u) {
   if ((r = m('POST', /^\/api\/verify\/confirm$/))) {
     const b = await readBody(req);
     try { return send(res, 200, confirmVerification(b.challengeId, b.code)); } catch (e) { throw new HttpError(e.status || 400, e.message); }
+  }
+
+  // Is this browser's remembered sign-in still good? Lets the page ask again before anyone types their name.
+  if ((r = m('GET', /^\/api\/verify\/me$/))) {
+    const st = studentFor(req.headers['x-student']);
+    if (!st) throw new HttpError(401, 'Verify your college email again');
+    return send(res, 200, { institution: st.institution, masked: st.masked, name: st.name?.first || null });
   }
 
   if ((r = m('GET', /^\/api\/history$/))) {
@@ -695,7 +726,8 @@ async function api(req, res, u) {
       const next = parsePlan({ ...b, place: s.plan?.place ? { lat: s.plan.place.lat, lng: s.plan.place.lng } : null });
       s.plan = { ...s.plan, date: next.date, time: next.time };
       for (const k of availCache.keys()) if (k.includes(':')) availCache.delete(k);
-      s.notice = { at: Date.now(), text: `The host moved the plan to ${new Date(next.date + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${next.time}.` };
+      const [hh, mm] = next.time.split(':').map(Number), at12 = `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}`;
+      s.notice = { at: Date.now(), text: `The host moved the plan to ${new Date(next.date + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${at12}.` };
       putSession(s); broadcast(s.id);
       return send(res, 200, view(s, req));
     }
@@ -844,10 +876,11 @@ async function api(req, res, u) {
         const { scanBill } = await import('./scan.js');
         let r;
         const o = String(b.original || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
-        try { r = await scanBill(Buffer.from(m[2], 'base64'), m[1], o ? { buffer: Buffer.from(o[2], 'base64'), mediaType: o[1] } : null); } catch (e) { if (e?.status) throw e; console.warn('Scan failed:', String(e?.message || e).slice(0, 160)); throw new HttpError(422, "Couldn't read that photo. Try again, flat and in good light, or type the bill in"); }
+        const a = String(b.alt || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+        try { r = await scanBill(Buffer.from(m[2], 'base64'), m[1], o ? { buffer: Buffer.from(o[2], 'base64'), mediaType: o[1] } : null, a ? Buffer.from(a[2], 'base64') : null); } catch (e) { if (e?.status) throw new HttpError(e.status, e.message); console.warn('Scan failed:', String(e?.message || e).slice(0, 160)); throw new HttpError(422, "Couldn't read that photo. Try again, flat and in good light, or type the bill in"); }
         if (!r.lines.length) throw new HttpError(422, r.warnings[0]);
         s.lines = r.lines.slice(0, 80).map(lineFrom);
-        s.scan = { source: r.source, printedTotalPaise: r.printedTotalPaise, adjustPaise: r.adjustPaise, warnings: r.warnings, notes: r.notes || [], at: Date.now() };
+        s.scan = { source: r.source, checked: !!r.checked, printedTotalPaise: r.printedTotalPaise, adjustPaise: r.adjustPaise, warnings: r.warnings, notes: r.notes || [], at: Date.now() };
         for (const p of s.people) p.orderDone = false;
       } else if (action === 'line') {
         needHost(s, req);
@@ -1015,7 +1048,7 @@ async function api(req, res, u) {
   throw new HttpError(404, 'Not found');
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg' };
 function serveStatic(req, res, u) {
   let rel = decodeURIComponent(u.pathname);
   if (/^\/(join|s|restaurant)\/[a-f0-9]+/.test(rel) || rel === '/' || rel === '/history') rel = '/index.html';

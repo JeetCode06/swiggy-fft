@@ -32,7 +32,7 @@ A group-dining layer on Swiggy Dineout for college students, built for Swiggy Fo
 ```
 npm install
 npm start          # http://localhost:3000
-npm test           # 70 tests
+npm test           # 103 tests
 ```
 
 Fonts are bundled in `web/fonts`, so the demo works with no internet.
@@ -40,6 +40,22 @@ Fonts are bundled in `web/fonts`, so the demo works with no internet.
 Open http://localhost:3000 on your laptop. For phones on the same Wi-Fi, open `http://<your-PC-IP>:3000` (run `ipconfig`; allow Node through the Windows firewall) and create the session from that address so the QR code carries it.
 
 Demo script: start a group with a day and time (verify with any `@nitc.ac.in` email; the demo shows the code), join from 3 or 4 phones or browser windows, set different budgets and diets, have people tap "Works for me" / "Not for me", then the host picks (note "Table free at …") and books. After the meal, the host scans the bill (try `test/fixtures/bill.png`), everyone taps Mine on what they had, the host splits it, and everyone taps "Pay with UPI". The settlement and the student reward appear when the last person pays. Every receipt shows what the table brought Swiggy; the host's has **See the restaurant's side** (`/restaurant/<group id>`): the booking coming in, one payment through Swiggy, the student reward the restaurant funds, and its net payout, with no guest names or emails.
+
+Bigger run: `node scripts/e2e-group.cjs http://localhost:3000 out/e2e-group` drives a host and 8 friends through the shared link in real browsers (a stale sign-in, a roll-number email, several dishes/cuisines/moods each, a budget nothing fits, votes, someone leaving and rejoining, the host removing someone who rejoins, a moved plan, times that suit, a photo that isn't a bill, the Wasabee bill with a hand's shadow across it, hand fixes, shared and "everyone" dishes, split to the paisa, a covered share, payment and the restaurant's view).
+
+### Bill scanning
+
+Every reading is checked against the bill's own arithmetic: dishes, tax and round off must come to the printed total (to the paisa when a round off is printed), CGST must equal SGST, and qty × rate must make the amount. Readers, in order, until one checks out:
+
+1. **Gemini** (`GEMINI_API_KEY`, free tier from Google AI Studio) reads the colour photo. If its reading doesn't add up, it is asked once more and told by how much. The most robust option: shadows, glare, a dim room or a crumpled bill are no problem for it.
+2. **Claude** (`ANTHROPIC_API_KEY`), the same way.
+3. **Offline OCR** (Tesseract, no key needed) on two black-and-white copies the phone makes: a shadow-proof one (the light is evened out, so a hand's shadow disappears; the table around the bill is blanked) and a classic one, each read in two page layouts.
+
+If nothing checks out, the closest reading comes back with plain warnings ("Check this bill before anyone pays") and the host fixes lines by hand; a photo with no dishes is refused with a reason. On deliberately wrecked photos (blur, glare, a very dark room, a colour cast, low resolution) offline OCR reads about two thirds exactly and has flagged every one it got wrong; Gemini is what makes it dependable. "No bill handy? Try a sample bill" scans a real one (`web/demo/sample-bill.jpg`, the customer's number blanked).
+
+### Sign-in
+
+Verification tokens are signed, so a phone stays signed in after the server restarts (Render's free plan restarts often). Set `STUDENT_SECRET` in production; without it the key comes from the Render service, or a file in `data/`. A phone whose sign-in has run out is told before anyone types a name, with the email filled in, and the name it used last time is remembered.
 
 ## What is real and what is simulated
 

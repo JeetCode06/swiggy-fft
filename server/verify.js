@@ -5,7 +5,35 @@
 // prototype runs the same shape locally: college email -> one-time code -> verified. The code isn't
 // emailed in the demo; it's returned to the screen and labelled as a demo code.
 import crypto from 'node:crypto';
-import { putStudent, getStudent } from './store.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { getStudent } from './store.js';
+
+// A verified student's token carries its own proof (signed), so it keeps working after the server restarts or
+// Render's free plan wipes its disk. Set STUDENT_SECRET in production. Without it the demo derives a stable key
+// from the service, or keeps a random one in data/ (fine locally, where data/ persists).
+const SECRET = (() => {
+  const env = process.env.STUDENT_SECRET || process.env.ADMIN_KEY || (process.env.RENDER_SERVICE_ID && `render:${process.env.RENDER_SERVICE_ID}`);
+  if (env) return crypto.createHash('sha256').update('group-dine-student:' + env).digest();
+  const file = path.join(process.cwd(), 'data', 'student-secret');
+  try { return Buffer.from(fs.readFileSync(file, 'utf8').trim(), 'hex'); } catch { /* first run */ }
+  const k = crypto.randomBytes(32);
+  try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, k.toString('hex')); } catch { /* read-only disk: tokens last until restart */ }
+  return k;
+})();
+const TOKEN_DAYS = 180;
+const sign = (body) => crypto.createHmac('sha256', SECRET).update(body).digest('base64url').slice(0, 32);
+const issue = (st) => { const body = Buffer.from(JSON.stringify(st)).toString('base64url'); return `${body}.${sign(body)}`; };
+function read(tok) {
+  const [body, mac] = String(tok).split('.');
+  if (!body || !mac || mac.length !== 32) return null;
+  const want = sign(body);
+  if (!crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(want))) return null;
+  try {
+    const st = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    return st && st.emailHash && Date.now() - st.at < TOKEN_DAYS * 864e5 ? st : null;
+  } catch { return null; }
+}
 
 const DOMAINS = (process.env.STUDENT_DOMAINS || 'nitc.ac.in,ac.in,edu,edu.in').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
 const NAMES = { 'nitc.ac.in': 'NIT Calicut', 'iitm.ac.in': 'IIT Madras', 'iiitk.ac.in': 'IIIT Kottayam', 'cusat.ac.in': 'CUSAT' };
@@ -62,12 +90,13 @@ export function confirmVerification(challengeId, code) {
   if (++c.tries > 5) { challenges.delete(challengeId); fail('Too many wrong codes. Ask for a new one.', 429); }
   if (String(code || '').trim() !== c.code) fail('That code is not right. Check it and try again.');
   challenges.delete(challengeId);
-  const studentToken = crypto.randomBytes(18).toString('base64url');
-  putStudent(studentToken, { emailHash: c.emailHash, domain: c.domain, institution: institutionFor(c.domain), masked: c.masked, name: c.name, at: Date.now() });
+  const st = { emailHash: c.emailHash, domain: c.domain, institution: institutionFor(c.domain), masked: c.masked, name: c.name, at: Date.now() };
+  const studentToken = issue(st);
   return { studentToken, institution: institutionFor(c.domain), masked: c.masked, name: c.name?.first || null };
 }
 
-/** The verified student behind a token, or null. Kept in data/sessions.json (git-ignored). */
+/** The verified student behind a token, or null. Signed tokens check themselves; older ones live in data/sessions.json. */
 export function studentFor(token) {
-  return getStudent(String(token || ''));
+  const t = String(token || '');
+  return (t.includes('.') && read(t)) || getStudent(t);
 }

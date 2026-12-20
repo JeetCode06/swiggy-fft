@@ -48,3 +48,20 @@ test('student verification: college emails only, right code once, tokens identif
   assert.ok(!ok.masked.includes('250485'), 'email is masked');
   assert.throws(() => confirmVerification(c.challengeId, c.demoCode), /expired/, 'a code works once');
 });
+
+test('a verified sign-in keeps working after a restart, and a tampered one never does', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const ch = startVerification('anwesha.dutta_b250001cs@nitc.ac.in');
+  const ok = confirmVerification(ch.challengeId, ch.demoCode);
+  assert.equal(ok.name, 'Anwesha');
+  // A fresh process (as after a restart, with an empty store) still accepts it.
+  const out = spawnSync(process.execPath, ['--input-type=module', '-e', `import('${new URL('../server/verify.js', import.meta.url).href}').then((m) => console.log(JSON.stringify(m.studentFor(${JSON.stringify(ok.studentToken)}))))`], { encoding: 'utf8', env: { ...process.env } });
+  const st = JSON.parse(out.stdout.trim());
+  assert.equal(st.institution, 'NIT Calicut');
+  assert.equal(st.name.first, 'Anwesha');
+  const [body, mac] = ok.studentToken.split('.');
+  const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, 'base64url')), masked: 'x' })).toString('base64url');
+  assert.equal(studentFor(`${forged}.${mac}`), null);
+  assert.equal(studentFor('garbage.' + 'a'.repeat(32)), null);
+  assert.equal(studentFor(''), null);
+});
