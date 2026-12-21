@@ -259,6 +259,7 @@ function landing() {
     <div>
       <h1>One link. Nobody fronts the bill.</h1>
       <p class="lede">A table that fits every budget. Everyone pays for what they ate, through Swiggy.</p>
+      ${config.mode === 'live' ? `<div class="hero-pby">${poweredBy('dineout', true)}</div>` : ''}
       <div class="panel" style="max-width:460px">
         <div id="verify"></div>
         <div id="nameBox"></div>
@@ -721,6 +722,13 @@ function renderSwitch() {
   if (b) b.onclick = guard(async () => { V = await api('POST', `/sessions/${SID}/select`, { venueId: b.dataset.pick }, SID); render(); });
 }
 
+// Swiggy's attribution, per mcp.swiggy.com/builders/docs/operate/brand-guidelines: the official square logo,
+// then the exact phrase, on the content that came from that service and nowhere else. Demo restaurants,
+// demo bookings and simulated payments never get one. The logo is decorative because the phrase is read.
+const BRANDS = { dineout: 'Dineout', swiggy: 'Swiggy' };
+const poweredBy = (svc, big = false) => `<div class="pby${big ? ' lg' : ''}"><img src="/brand/${svc}-logo-square.png" alt="" width="${big ? 32 : 24}" height="${big ? 32 : 24}" decoding="async"><span>Powered by ${BRANDS[svc]}</span></div>`;
+const fromDineout = (v) => v?.source === 'live';
+
 const menuBadge = (v) => v.demo ? '<span class="sim demo-tag" title="A made-up restaurant with a made-up menu, here so every dish has somewhere to go. Its table booking is simulated.">Demo restaurant</span>'
   : v.source === 'fixture' ? '<span class="sim">demo menu</span>'
   : v.menuSource === 'structured' ? '<span class="pill ok" title="Dishes and prices from this restaurant\'s Swiggy delivery menu">Real menu</span>'
@@ -743,13 +751,13 @@ function venueCard(r, rank) {
       ${askVeg ? `<span class="fact warn" title="No menu online, so diets can't be checked">${mark('veg')}Ask about veg</span>` : ''}
     </div>`;
   return `<article class="venue ${isSel ? 'sel' : rank === 0 ? 'best' : ''}">
-    <div class="top"><div>${flag}<h3>${esc(v.name)}</h3><div class="meta">${v.rating ? `<span class="rating">★ ${v.rating}</span>` : ''}<span>${esc((v.cuisines || []).join(', '))}</span>${v.area ? `<span>${esc(v.area)}</span>` : ''}${v.distance ? `<span>${esc(v.distance)}</span>` : ''}${menuBadge(v)}</div>${o || (v.offers || []).length ? `<div class="stack-offers" aria-label="Offers that stack">${o ? `<span class="pill reward-pill">${ic('gift', 14)}${o.percent}% student reward</span>` : ''}${(v.offers || []).map((x) => `${o ? '<span class="plus" aria-hidden="true">+</span>' : ''}<span class="pill plain">Dineout's ${esc(x)}</span>`).join('')}</div>` : ''}</div>
+    <div class="top"><div>${flag}<h3>${esc(v.name)}</h3><div class="meta">${v.rating ? `<span class="rating">★ ${v.rating}</span>` : ''}<span>${esc((v.cuisines || []).join(', '))}</span>${v.area ? `<span>${esc(v.area)}</span>` : ''}${v.distance ? `<span>${esc(v.distance)}</span>` : ''}${menuBadge(v)}</div>${o || (v.offers || []).length ? `<div class="stack-offers" aria-label="Offers that stack">${o ? `<span class="pill reward-pill">${ic('gift', 14)}${o.percent}% student reward</span>` : ''}${(v.offers || []).map((x) => `${o ? '<span class="plus" aria-hidden="true">+</span>' : ''}<span class="pill plain">Dineout's ${esc(x)}</span>`).join('')}</div>` : ''}${fromDineout(v) ? poweredBy('dineout') : ''}</div>
       <div class="fit"><b class="num">${r.compat}%</b><span>group fit</span></div></div>
     <div class="body"><div class="plate" aria-label="Each person's likely spend">${r.perPerson.map((pp) => `<div class="who" title="${esc(pp.name)}: about ${rs(pp.cost)}${pp.budget ? ` of ${rs(pp.budget)}` : ''}, ${pp.satisfied.length} of ${pp.satisfied.length + pp.missed.length} wishes">${av({ id: pp.personId, name: pp.name }, '', ringFor(pp.sat))}<span class="lbl">${esc(pp.name)}</span><span class="pc num">${rs(pp.cost)}</span></div>`).join('')}</div>
       ${facts}
       <div class="avail" data-avail="${esc(v.id)}">${availHtml(v.id)}</div>
       ${(v.menuImages || []).length ? `<div class="menupics" aria-label="Menu photos">${v.menuImages.slice(0, 8).map((m, i) => `<button class="pic" data-pics="${esc(v.id)}" data-i="${i}" aria-label="Open menu photo ${i + 1}"><img loading="lazy" src="${esc(m.url)}" alt="" onerror="const s=this.closest('.menupics');this.closest('.pic').remove();if(s&&!s.querySelector('.pic'))s.remove()"></button>`).join('')}<span class="tiny faint">Menu photos from Swiggy</span></div>` : ''}
-      <details data-k="o-${esc(v.id)}" style="margin-top:12px"><summary>Details</summary><ul class="why">${r.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul><div class="orders">
+      <details data-k="o-${esc(v.id)}" style="margin-top:12px"><summary>Details</summary><ul class="why">${r.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>${fromDineout(v) && v.menuSource === 'structured' ? poweredBy('swiggy') : ''}<div class="orders">
       ${r.perPerson.map((pp) => `<div class="order">${av({ id: pp.personId, name: pp.name }, 's')}<div class="items"><b>${esc(pp.name)}</b>${pp.meal.items.map((i) => `<div>${mark(i.diet)}${esc(i.name)}</div>`).join('')}<div class="prefs">${pp.satisfied.map((p) => `<span class="pill ok">${esc(p.label)}</span>`).join('')}${pp.missed.map((p) => `<span class="pill warn">${esc(p.note || `No ${p.label}`)}</span>`).join('')}</div></div><div class="cost">${rs(pp.cost)}${pp.budget ? `<span>of ${rs(pp.budget)}</span>` : ''}</div></div>`).join('')}
       </div>${v.source === 'live' && v.menuSource === 'structured' ? '<p class="tiny faint" style="margin-top:8px">Dish prices come from this restaurant\'s Swiggy delivery menu. Dine-in prices can differ. Egg dishes count as non-veg, and Jain can\'t be checked.</p>' : ''}</details></div>
     ${offer}
@@ -797,7 +805,7 @@ function renderResults() {
     : ls.state === 'searching' ? '<div class="switch ok"><h3>Finding real restaurants near you…</h3></div>'
     : ls.state === 'menus' ? `<div class="switch ok"><h3>Loading real restaurants: ${ls.done} of ${ls.total} ready</h3><div class="loadbar"><i style="width:${Math.round((ls.done / Math.max(1, ls.total)) * 100)}%"></i></div></div>`
     : ls.state === 'error' ? `<div class="switch bad"><h3>Couldn't load real restaurants.</h3><p class="small">${esc(ls.message)} Showing demo restaurants instead.</p></div>`
-    : `<p class="srcline" title="${esc(`${ls.real} with real menus; the rest use spend estimated from cost for two.${ls.skipped ? ` Skipped ${ls.skipped} with no menu or price.` : ''}${ls.noAddress ? ' Add a delivery address in the Swiggy app to get menus.' : ''}${V.liveAddress ? ` Dish lists for your saved address "${V.liveAddress.label}".` : ''}`)}">${ic('store', 14)}<span><b>${ls.total}</b> Dineout places ${esc(ls.where || '')}</span><span class="dot" aria-hidden="true"></span><span><b>${ls.real}</b> real menus</span>${V.demoPlaces ? `<span class="dot" aria-hidden="true"></span><span title="Made-up restaurants, each marked Demo restaurant, so any dish has somewhere to go"><b>${V.demoPlaces}</b> demo places</span>` : ''}${config.live?.fake ? `<span class="dot" aria-hidden="true"></span><span>recorded ${esc(config.live.recordedOn || '')}</span>` : ''}</p>`;
+    : `${ranked.some((r) => fromDineout(r.venue)) ? poweredBy('dineout', true) : ''}<p class="srcline" title="${esc(`${ls.real} with real menus; the rest use spend estimated from cost for two.${ls.skipped ? ` Skipped ${ls.skipped} with no menu or price.` : ''}${ls.noAddress ? ' Add a delivery address in the Swiggy app to get menus.' : ''}${V.liveAddress ? ` Dish lists for your saved address "${V.liveAddress.label}".` : ''}`)}">${ic('store', 14)}<span><b>${ls.total}</b> Dineout places ${esc(ls.where || '')}</span><span class="dot" aria-hidden="true"></span><span><b>${ls.real}</b> real menus</span>${V.demoPlaces ? `<span class="dot" aria-hidden="true"></span><span title="Made-up restaurants, each marked Demo restaurant, so any dish has somewhere to go"><b>${V.demoPlaces}</b> demo places</span>` : ''}${config.live?.fake ? `<span class="dot" aria-hidden="true"></span><span>recorded ${esc(config.live.recordedOn || '')}</span>` : ''}</p>`;
   if (ls && ['searching', 'menus'].includes(ls.state) && !ranked.length && !rejected.length) { el.innerHTML = liveBanner; return; }
   const crew = (V.crew?.together || [])[0];
   const crewCard = crew ? `<div class="crewline">${faces(crew.names.map((n) => V.people.find((p) => p.name === n) || { id: n, name: n }), { size: 'xs' })}${ic('clock', 15)}<span>Last time together: <b>${esc(crew.venueName || 'a restaurant')}</b>, ${esc(new Date(crew.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}</span></div>` : '';
@@ -907,7 +915,7 @@ function renderBook() {
     const slotTime = (s) => (s.reservationTime ? new Date(s.reservationTime * 1000).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }) : null);
     const suitN = (s) => { const t = slotTime(s); return t ? V.people.filter((p) => suits(p, t)).length : V.people.length; };
     const away = slot && timed ? V.people.filter((p) => !suits(p, slotTime(slot) || '00:00')) : [];
-    el.innerHTML = `<div class="panel"><h2>Book a table at ${esc(v.name)}</h2><div class="row" style="gap:8px;margin-top:8px">${faces(V.people, { max: 8 })}<span class="small mute">Table for ${V.people.length}</span></div>
+    el.innerHTML = `<div class="panel"><h2>Book a table at ${esc(v.name)}</h2>${fromDineout(v) ? poweredBy('dineout', true) : ''}<div class="row" style="gap:8px;margin-top:8px">${faces(V.people, { max: 8 })}<span class="small mute">Table for ${V.people.length}</span></div>
       <div class="seg wrap" role="tablist" style="margin-top:14px">${[0, 1, 2, 3, 4, 5, 6].map((n) => { const d = addDays(today(), n); return `<button role="tab" data-d="${d}" class="${d === slotState.date ? 'on' : ''}" aria-selected="${d === slotState.date}">${dayLabel(d, n)}</button>`; }).join('')}</div>
       ${slotState.slots ? (slotState.slots.length ? slotGroups(slotState.slots).map(([g, list]) => `<p class="small mute" style="margin:14px 0 0;font-weight:600">${esc(g)}</p><div class="slots" style="margin-top:8px">${list.map((s) => { const n = suitN(s); return `<button class="slot ${String(s.slotId) === String(slotState.slotId) ? 'on' : ''}" data-s="${esc(s.slotId)}" ${s.availableInventory <= 0 ? 'disabled aria-label="' + esc(s.displayTime) + ', full"' : `aria-label="${esc(s.displayTime)}, suits ${n} of ${V.people.length}"`}>${esc(s.displayTime)}${timed ? `<span class="suit ${n === V.people.length ? 'all' : ''}">${n}/${V.people.length}</span>` : ''}</button>`; }).join('')}</div>`).join('') : '<p class="mute small" style="margin:14px 0">No tables left this day. Try another day.</p>') : '<p class="faint small" style="margin:14px 0">Finding free tables…</p>'}
       ${away.length ? `<p class="small row" style="color:var(--warn);gap:8px">${faces(away, { size: 'xs' })}${esc(fmtTime(slotTime(slot)))} doesn't suit ${esc(andList(away.map((p) => p.name)))}</p>` : slot && timed ? `<p class="small row" style="color:var(--ok);gap:6px">${ic('check', 14)}${esc(slot.displayTime)} suits everyone</p>` : ''}
@@ -922,7 +930,7 @@ function renderBook() {
   }
   const b = V.booking;
   if (V.settlement) { el.innerHTML = ''; return; } // the "Paid to …" card replaces it
-  el.innerHTML = `<div class="confirm"><span class="tick" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><h2>Table booked at ${esc(b.venueName)}</h2><p class="mute small">${b.dateStr ? esc(new Date(b.dateStr + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })) + ', ' + esc(b.displayTime) + '. ' : ''}${b.guests} people. Booking ${esc(b.orderId || '')}${b.mode === 'simulated' ? ' (demo)' : ''}</p></div></div>`;
+  el.innerHTML = `<div class="confirm"><span class="tick" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><h2>Table booked at ${esc(b.venueName)}</h2><p class="mute small">${b.dateStr ? esc(new Date(b.dateStr + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })) + ', ' + esc(b.displayTime) + '. ' : ''}${b.guests} people. Booking ${esc(b.orderId || '')}${b.mode === 'simulated' ? ' (demo)' : ''}</p>${b.mode === 'live' ? poweredBy('dineout') : ''}</div></div>`;
 }
 
 function slotGroups(slots) {
@@ -1156,6 +1164,7 @@ function renderSettle() {
     ${V.settlement && !V.archived ? `<div class="confirm"><span class="tick" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><h2>Paid to ${esc(V.booking.venueName)}</h2><p class="mute small">${rs2(V.settlement.paidPaise)} through Swiggy Dineout Pay, in one payment. Ref ${esc(V.settlement.ref)} (demo).</p></div></div>` : ''}
     <div class="stack-card">
       <div class="row between"><h2>Your table's price</h2><span class="pill ok">${ic('check', 13)} ${V.captured.verifiedStudents} students</span></div>
+      ${pricing.source === 'swiggy' ? poweredBy('dineout') : ''}
       ${st.discountPaise ? `<div class="stack-row"><span>Restaurant bill</span><b>${rs2(st.billTotalPaise)}</b></div>
       <div class="stack-row ok"><span>${esc(pricing.label)}</span><b>−${rs2(st.discountPaise)}</b></div>` : ''}
       <div class="stack-row total"><span>Paid through Swiggy</span><b>${rs2(st.billToPayPaise)}</b></div>

@@ -530,3 +530,18 @@ test('a bill read on the phone arrives as text: the server makes the lines by th
   assert.equal((await fetch(B + '/vendor/tesseract/../../server/index.js')).status, 404);
   assert.equal((await fetch(B + '/vendor/tesseract/core/../package.json')).status, 404);
 });
+
+test("Swiggy's logos are served from here, byte for byte the official square logos", async () => {
+  const crypto = await import('node:crypto');
+  // Square logos from mcp.swiggy.com/builders/docs/operate/brand-guidelines, at 128 px with the 20% corners.
+  const official = { 'swiggy-logo-square.png': '657f59e7590a895466e2b0629ba5e1e0a621879d740a72323dc6287d9d983ec5', 'dineout-logo-square.png': 'fabc95e18274dfbb762be06222f390c3356fea4560d40112380ab40781c695b1' };
+  for (const [name, sha] of Object.entries(official)) {
+    const r = await fetch(`${B}/brand/${name}`);
+    assert.equal(r.status, 200, name);
+    assert.equal(r.headers.get('content-type'), 'image/png');
+    assert.match(r.headers.get('cache-control'), /max-age=604800/);
+    assert.equal(crypto.createHash('sha256').update(Buffer.from(await r.arrayBuffer())).digest('hex'), sha, `${name} is the untouched original`);
+  }
+  assert.equal((await fetch(`${B}/brand/../../server/index.js`)).status, 404);
+  assert.match((await fetch(B + '/app.js')).headers.get('cache-control'), /no-store/, "the app's own files are never cached");
+});

@@ -1098,7 +1098,8 @@ function serveStatic(req, res, u) {
   const file = path.normalize(path.join(base, rel));
   const allowed = rel.startsWith('/src/') ? path.join(ROOT, 'src') : path.join(ROOT, 'web');
   if (!file.startsWith(allowed) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(res, 404, 'Not found', 'text/plain');
-  res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
+  const cache = rel.startsWith('/brand/') ? 'public, max-age=604800' : 'no-store'; // Swiggy's logos never change; the app's own files might
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': cache });
   fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }
 

@@ -32,7 +32,7 @@ A group-dining layer on Swiggy Dineout for college students, built for Swiggy Fo
 ```
 npm install
 npm start          # http://localhost:3000
-npm test           # 104 tests
+npm test           # 106 tests
 ```
 
 Fonts are bundled in `web/fonts`, so the demo works with no internet.
@@ -56,6 +56,10 @@ If nothing checks out, the closest reading comes back with plain warnings ("Chec
 ### Sign-in
 
 Verification tokens are signed, so a phone stays signed in after the server restarts (Render's free plan restarts often). Set `STUDENT_SECRET` in production; without it the key comes from the Render service, or a file in `data/`. A phone whose sign-in has run out is told before anyone types a name, with the email filled in, and the name it used last time is remembered.
+
+### Swiggy attribution
+
+The app follows Swiggy's [brand guidelines](https://mcp.swiggy.com/builders/docs/operate/brand-guidelines): the official square logo (in `web/brand/`, taken from that page and left untouched) followed by the exact phrase. "Powered by Dineout" sits above the list of places, on each Dineout restaurant card, with the table times, with a real Dineout booking and with a bill priced by Dineout Pay. "Powered by Swiggy" sits beside dishes that came from a Swiggy Food menu. Demo restaurants, demo bookings and simulated payments never carry a badge, because that content isn't Swiggy's. Group Dine keeps its own name and logo and never calls itself an official Swiggy app.
 
 ## What is real and what is simulated
 

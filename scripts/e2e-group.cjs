@@ -143,6 +143,16 @@ const run = Date.now() % 1e5;
   await host.waitForTimeout(1500);
   ok((await host.locator('#results .venue').count()) >= 3, `places that work for all 9: ${await host.locator('#results .venue').count()}`);
 
+  // Swiggy's attribution sits on Swiggy's content only: every Dineout place carries it, no demo place does,
+  // and a menu from Swiggy Food carries its own Swiggy badge beside the dishes
+  const badges = await host.$$eval('#results .venue', (cards) => cards.map((c) => ({ demo: !!c.querySelector('.demo-tag'), real: /Real menu/.test(c.innerText), dineout: [...c.querySelectorAll('.top .pby')].map((b) => b.innerText.trim()), swiggy: [...c.querySelectorAll('details .pby')].map((b) => b.innerText.trim()), logo: c.querySelector('.top .pby img')?.naturalWidth || 0 })));
+  const realN = badges.filter((b) => !b.demo).length;
+  ok(badges.filter((b) => !b.demo).every((b) => b.dineout.join() === 'Powered by Dineout' && b.logo > 0), `every Dineout place says "Powered by Dineout" with the logo loaded (${realN} places)`);
+  ok(badges.filter((b) => b.demo).every((b) => !b.dineout.length && !b.swiggy.length), `no demo place carries a Swiggy badge (${badges.filter((b) => b.demo).length} demo places)`);
+  ok(badges.filter((b) => b.real).every((b) => b.swiggy.join() === 'Powered by Swiggy'), 'every real Swiggy menu says "Powered by Swiggy"');
+  ok((await host.locator('#results > .pby').count()) === (realN ? 1 : 0), realN ? 'one "Powered by Dineout" above the list' : 'no "Powered by Dineout" above a list of demo places only');
+  await check(host, 'attribution', '#results');
+
   // budgets stay private on screen and in what the phone receives
   await host.locator('#results .venue').first().locator('details summary, .more, [data-more]').first().click().catch(() => {});
   const hostSees = await host.evaluate(() => document.body.innerText);
@@ -207,11 +217,13 @@ const run = Date.now() % 1e5;
   log('Pick and book');
   const best = host.locator('#results .venue').first();
   const bestName = (await best.locator('h3').textContent()).trim();
+  const bestIsDemo = await best.locator('.demo-tag').count();
   const sel = best.locator('[data-select]');
   await sel.click(); if (/Pick anyway/.test(await sel.textContent().catch(() => ''))) await sel.click();
   await host.waitForSelector('#bk'); await host.waitForSelector('.slot', { timeout: 10000 }); await host.waitForTimeout(800);
   const chosen = await text(host, '.slot.on');
   ok(/9:00 PM/.test(chosen), `the table time that suits the most people is picked first: ${chosen}`);
+  ok(bestIsDemo ? !/Powered by/.test(await text(host, '#book')) : /Powered by Dineout/.test(await text(host, '#book')), `the table times ${bestIsDemo ? 'at a demo place carry no Swiggy badge' : 'from Dineout say "Powered by Dineout"'}`);
   ok(/doesn't suit Anwesha/.test(await text(host, '#book')), `the host sees whom it doesn't suit: ${(await text(host, '#book')).match(/[^.]*doesn't suit[^.]*/)?.[0] || ''}`);
   await check(host, 'book-times', '#book');
   await host.locator('.slot', { hasText: '8:30 PM' }).first().click().catch(() => {});

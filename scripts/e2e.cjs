@@ -124,6 +124,12 @@ const ok = (cond, m) => (cond ? console.log('  ✓', m) : fail(m));
   await host.waitForTimeout(1500);
   await check(host, 'results', '#results'); await desk.goto(join); await check(desk, 'invite-desktop');
   { const first = await host.locator('#results .venue .stack-offers > :first-child').first().getAttribute('class').catch(() => ''); ok(/reward-pill/.test(first || ''), 'the student reward is the first offer on a card, stacked on Dineout\'s'); }
+  { // Swiggy's attribution: on Dineout places (and Swiggy Food menus) only, never on a demo place
+    const cards = await host.$$eval('#results .venue', (cs) => cs.map((c) => ({ demo: !!c.querySelector('.demo-tag'), badge: c.querySelector('.top .pby')?.innerText.trim() || '', logo: c.querySelector('.top .pby img')?.naturalWidth || 0 })));
+    const real = cards.filter((c) => !c.demo);
+    if (real.length) ok(real.every((c) => c.badge === 'Powered by Dineout' && c.logo > 0) && (await host.locator('#results > .pby').count()) === 1, `${real.length} Dineout places say "Powered by Dineout", with one above the list`);
+    ok(cards.filter((c) => c.demo).every((c) => !c.badge), 'no demo place says "Powered by"');
+  }
 
   // ---------------------------------------------------------------- votes and the host's pick
   log('Votes and pick');
