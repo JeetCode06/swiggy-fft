@@ -32,7 +32,7 @@ A group-dining layer on Swiggy Dineout for college students, built for Swiggy Fo
 ```
 npm install
 npm start          # http://localhost:3000
-npm test           # 107 tests
+npm test           # 108 tests
 ```
 
 Fonts are bundled in `web/fonts`, so the demo works with no internet.
@@ -118,7 +118,7 @@ Optional: `ANTHROPIC_API_KEY` makes the free-text box use Claude for parsing (of
 - `AGENTS.md` project brief for AI coding agents
 ## Deploy (public link)
 
-The Render service and its address keep the old name, `group-dine`: renaming a Render service doesn't change its `onrender.com` address, and a new name in `render.yaml` may make Render set up a second service instead of renaming this one.
+The site runs at https://swiggy-squads.onrender.com. Links to its earlier address still work: that service runs this same code with `REDIRECT_TO=https://swiggy-squads.onrender.com`, which sends every link to the same page at the new address.
 
 `render.yaml` deploys a free Render web service from this GitHub repo: Render → **New → Blueprint** → pick the repo → **Apply**. It runs on the **real Swiggy data recorded on 9 Dec 2026** (`test/fixtures/live`: real restaurants near NIT Calicut, their menu photos, dish lists and table times, moved to the days you pick), and says so in the header. Bill scanning works there too (offline OCR on the server).
 
@@ -131,10 +131,10 @@ The recorded data has only a few real menus, so 18 **made-up demo restaurants** 
 
 ### Switching the public site to live Swiggy data
 
-Once Swiggy confirms `https://group-dine.onrender.com/oauth/callback` is registered:
+Once Swiggy confirms `https://swiggy-squads.onrender.com/oauth/callback` is registered:
 
-1. In Render → group-dine → **Environment**: delete `SWIGGY_FAKE_SAMPLES`, add `PUBLIC_URL` = `https://group-dine.onrender.com` and `ADMIN_KEY` = a long random secret (12+ characters). Save; Render redeploys.
-2. Open `https://group-dine.onrender.com/oauth/start`, enter the admin key, and sign in to Swiggy with your phone and OTP.
+1. In Render → swiggy-squads → **Environment**: delete `SWIGGY_FAKE_SAMPLES`, add `PUBLIC_URL` = `https://swiggy-squads.onrender.com` and `ADMIN_KEY` = a long random secret (12+ characters). Save; Render redeploys.
+2. Open `https://swiggy-squads.onrender.com/oauth/start`, enter the admin key, and sign in to Swiggy with your phone and OTP.
 3. The header now says "Swiggy connected". Bookings and carts stay simulated unless you also set `ALLOW_LIVE_BOOKING=1` / `ALLOW_LIVE_CART=1`.
 
 The sign-in is kept in a file on the server, so after Render restarts or the service wakes from sleep, repeat step 2. To go back to recorded data, add `SWIGGY_FAKE_SAMPLES` = `test/fixtures/live` again.

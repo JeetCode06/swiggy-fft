@@ -3,7 +3,7 @@
 #  Until then, run live mode on a laptop: see README.)
 services:
   - type: web
-    name: group-dine # the service from before the rename to Swiggy Squads; a new name here may make Render set up a second service
+    name: swiggy-squads
     runtime: node
     plan: free
     region: singapore

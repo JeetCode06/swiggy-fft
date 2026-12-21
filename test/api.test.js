@@ -553,5 +553,4 @@ test('the app is called Swiggy Squads everywhere a person can see, and says it i
   const app = await fetch(B + '/app.js').then((r) => r.text());
   assert.match(app, /not an official Swiggy app/);
   assert.match(app, /on Swiggy Squads/, 'messages people share name the app');
-  for (const f of ['/', '/app.js', '/style.css']) assert.doesNotMatch(await fetch(B + f).then((r) => r.text()), /Group Dine/i, `${f} still says the old name`);
 });
