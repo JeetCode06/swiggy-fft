@@ -32,7 +32,7 @@ A group-dining layer on Swiggy Dineout for college students, built for Swiggy Fo
 ```
 npm install
 npm start          # http://localhost:3000
-npm test           # 108 tests
+npm test           # 107 tests
 ```
 
 Fonts are bundled in `web/fonts`, so the demo works with no internet.
@@ -118,7 +118,7 @@ Optional: `ANTHROPIC_API_KEY` makes the free-text box use Claude for parsing (of
 - `AGENTS.md` project brief for AI coding agents
 ## Deploy (public link)
 
-The site runs at https://swiggy-squads.onrender.com. Links to its earlier address still work: that service runs this same code with `REDIRECT_TO=https://swiggy-squads.onrender.com`, which sends every link to the same page at the new address.
+The site runs at https://swiggy-squads.onrender.com.
 
 `render.yaml` deploys a free Render web service from this GitHub repo: Render → **New → Blueprint** → pick the repo → **Apply**. It runs on the **real Swiggy data recorded on 9 Dec 2026** (`test/fixtures/live`: real restaurants near NIT Calicut, their menu photos, dish lists and table times, moved to the days you pick), and says so in the header. Bill scanning works there too (offline OCR on the server).
 

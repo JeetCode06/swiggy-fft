@@ -1140,16 +1140,8 @@ const startPage = (msg = '') => `<!doctype html><meta name="viewport" content="w
 ${msg ? `<p style="color:#b42318">${msg}</p>` : ''}<form method="post"><input type="password" name="key" autocomplete="current-password" placeholder="Admin key" style="font:inherit;padding:10px;width:100%;box-sizing:border-box" required>
 <button style="font:inherit;margin-top:12px;padding:10px 16px">Continue to Swiggy sign-in</button></form></body>`;
 
-// A site that has moved (REDIRECT_TO=https://new-address) sends every page and link to the same path there,
-// so links people already shared keep working. Its health check still answers here.
-const MOVED_TO = (process.env.REDIRECT_TO || '').replace(/\/+$/, '');
-
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, `http://${req.headers.host}`);
-  if (MOVED_TO && u.pathname !== '/api/config') {
-    res.writeHead(307, { location: MOVED_TO + u.pathname + u.search, 'cache-control': 'no-store' });
-    return res.end();
-  }
   try {
     if (limited(req, u)) throw new HttpError(429, 'Too many tries from this network. Wait a few minutes and try again.');
     if (u.pathname === '/oauth/start' && live) {
