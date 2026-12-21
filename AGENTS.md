@@ -1,6 +1,6 @@
 # Project brief (for AI coding agents)
 
-Product: Group Dine on Swiggy Dineout MCP. See README.md for behaviour and what is simulated.
+Product: Swiggy Squads on Swiggy Dineout MCP. See README.md for behaviour and what is simulated.
 
 ## Rules
 1. Never invent Swiggy tool names/params. Verify against https://mcp.swiggy.com/builders/docs/... (append `.md`). Contract lives in `src/mcp/contract.js`; `npm run probe` checks it against the live server.

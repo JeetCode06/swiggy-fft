@@ -1,8 +1,8 @@
-# Swiggy Group Dine
+# Swiggy Squads
 
 A group-dining layer on Swiggy Dineout for college students, built for Swiggy Food for Thought 2.0.
 
-**The idea.** When 7 students eat out, one person books and pays, and the other 6 never touch Swiggy. Group Dine gets the whole table onto Swiggy:
+**The idea.** When 7 students eat out, one person books and pays, and the other 6 never touch Swiggy. Swiggy Squads gets the whole table onto Swiggy:
 
 **Guest:** open the link → verify college email → say what you can spend and eat → see the places that work for everyone → mark each "works for me" or "not for me" → after the meal, add the dishes you had (and who you shared them with) → see your share, worked out automatically → pay it through Swiggy.
 
@@ -32,7 +32,7 @@ A group-dining layer on Swiggy Dineout for college students, built for Swiggy Fo
 ```
 npm install
 npm start          # http://localhost:3000
-npm test           # 106 tests
+npm test           # 107 tests
 ```
 
 Fonts are bundled in `web/fonts`, so the demo works with no internet.
@@ -59,7 +59,7 @@ Verification tokens are signed, so a phone stays signed in after the server rest
 
 ### Swiggy attribution
 
-The app follows Swiggy's [brand guidelines](https://mcp.swiggy.com/builders/docs/operate/brand-guidelines): the official square logo (in `web/brand/`, taken from that page and left untouched) followed by the exact phrase. "Powered by Dineout" sits above the list of places, on each Dineout restaurant card, with the table times, with a real Dineout booking and with a bill priced by Dineout Pay. "Powered by Swiggy" sits beside dishes that came from a Swiggy Food menu. Demo restaurants, demo bookings and simulated payments never carry a badge, because that content isn't Swiggy's. Group Dine keeps its own name and logo and never calls itself an official Swiggy app.
+The app follows Swiggy's [brand guidelines](https://mcp.swiggy.com/builders/docs/operate/brand-guidelines): the official square logo (in `web/brand/`, taken from that page and left untouched) followed by the exact phrase. "Powered by Dineout" sits above the list of places, on each Dineout restaurant card, with the table times, with a real Dineout booking and with a bill priced by Dineout Pay. "Powered by Swiggy" sits beside dishes that came from a Swiggy Food menu. Demo restaurants, demo bookings and simulated payments never carry a badge, because that content isn't Swiggy's. Swiggy Squads is a prototype for Swiggy's Food for Thought challenge, not an official Swiggy app: it keeps its own logo, and the start page says so.
 
 ## What is real and what is simulated
 
@@ -117,6 +117,8 @@ Optional: `ANTHROPIC_API_KEY` makes the free-text box use Claude for parsing (of
 - `docs/MCP-FACTS.md` verified facts + open questions
 - `AGENTS.md` project brief for AI coding agents
 ## Deploy (public link)
+
+The Render service and its address keep the old name, `group-dine`: renaming a Render service doesn't change its `onrender.com` address, and a new name in `render.yaml` may make Render set up a second service instead of renaming this one.
 
 `render.yaml` deploys a free Render web service from this GitHub repo: Render → **New → Blueprint** → pick the repo → **Apply**. It runs on the **real Swiggy data recorded on 9 Dec 2026** (`test/fixtures/live`: real restaurants near NIT Calicut, their menu photos, dish lists and table times, moved to the days you pick), and says so in the header. Bill scanning works there too (offline OCR on the server).
 

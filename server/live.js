@@ -128,7 +128,7 @@ export class Live {
     const delays = [5000]; // one retry only: the cap is per account, and hammering it only extends it
     for (let attempt = 0; ; attempt++) {
       const transport = new StreamableHTTPClientTransport(new URL(BASE + SERVERS[server]), { authProvider: this.provider });
-      const client = new Client({ name: 'swiggy-group-dine', version: '0.2.0' }, { capabilities: {} });
+      const client = new Client({ name: 'swiggy-squads', version: '0.2.0' }, { capabilities: {} });
       try {
         await client.connect(transport);
         this.clients.set(server, client);

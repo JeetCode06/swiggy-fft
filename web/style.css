@@ -1,4 +1,4 @@
-/* Group Dine. Tokens first; components below. */
+/* Swiggy Squads. Tokens first; components below. */
 :root{
   --orange:#FF5200; --orange-ink:#C43F00; --orange-wash:#FFF1EA;
   --ink:#1C1F2A; --ink-2:#5A5F6D; --ink-3:#8A8F9C;
@@ -576,3 +576,11 @@ details.fine.dark summary{color:rgba(255,255,255,.65)}
 .pby.lg img{width:32px;height:32px}
 .confirm .pby{color:#fff}
 .hero-pby .pby{margin:-8px 0 16px}
+
+/* small phones: the name and the data label share one line in the header */
+.bar .logo{flex:none}
+.mode{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.livebox{min-width:0}
+.livebox .pill{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:380px){.bar{padding:10px 14px;gap:8px}.logo{font-size:17px;gap:6px}.logo svg{width:24px;height:24px}.livebox .pill{padding:0 7px;font-size:12px}}
+@media (max-width:340px){.bar{padding:10px 12px}.logo{font-size:16px}}

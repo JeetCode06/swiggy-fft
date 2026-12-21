@@ -545,3 +545,13 @@ test("Swiggy's logos are served from here, byte for byte the official square log
   assert.equal((await fetch(`${B}/brand/../../server/index.js`)).status, 404);
   assert.match((await fetch(B + '/app.js')).headers.get('cache-control'), /no-store/, "the app's own files are never cached");
 });
+
+test('the app is called Swiggy Squads everywhere a person can see, and says it is not an official Swiggy app', async () => {
+  const page = await fetch(B + '/').then((r) => r.text());
+  assert.match(page, /<title>Swiggy Squads<\/title>/);
+  assert.match(page, /aria-label="Swiggy Squads home"[\s\S]*<span>Swiggy Squads<\/span>/);
+  const app = await fetch(B + '/app.js').then((r) => r.text());
+  assert.match(app, /not an official Swiggy app/);
+  assert.match(app, /on Swiggy Squads/, 'messages people share name the app');
+  for (const f of ['/', '/app.js', '/style.css']) assert.doesNotMatch(await fetch(B + f).then((r) => r.text()), /Group Dine/i, `${f} still says the old name`);
+});

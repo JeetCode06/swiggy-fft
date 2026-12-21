@@ -30,7 +30,7 @@ export class FileOAuthProvider {
   }
   get clientMetadata() {
     return {
-      client_name: 'Swiggy Group Dine (prototype)',
+      client_name: 'Swiggy Squads (prototype)',
       redirect_uris: [this._redirectUrl],
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],

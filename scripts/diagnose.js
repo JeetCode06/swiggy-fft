@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 
 const BASE = process.env.SWIGGY_MCP_BASE || 'https://mcp.swiggy.com';
-const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'swiggy-group-dine-diagnose', version: '1' } } });
+const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'swiggy-squads-diagnose', version: '1' } } });
 let token = null;
 try { token = JSON.parse(fs.readFileSync('.swiggy-auth.json', 'utf8')).tokens?.access_token || null; } catch { /* not signed in */ }
 

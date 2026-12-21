@@ -14,7 +14,7 @@ import { getStudent } from './store.js';
 // from the service, or keeps a random one in data/ (fine locally, where data/ persists).
 const SECRET = (() => {
   const env = process.env.STUDENT_SECRET || process.env.ADMIN_KEY || (process.env.RENDER_SERVICE_ID && `render:${process.env.RENDER_SERVICE_ID}`);
-  if (env) return crypto.createHash('sha256').update('group-dine-student:' + env).digest();
+  if (env) return crypto.createHash('sha256').update('group-dine-student:' + env) // old name kept on purpose: changing it signs every phone out.digest();
   const file = path.join(process.cwd(), 'data', 'student-secret');
   try { return Buffer.from(fs.readFileSync(file, 'utf8').trim(), 'hex'); } catch { /* first run */ }
   const k = crypto.randomBytes(32);

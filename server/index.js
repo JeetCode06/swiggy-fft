@@ -1,4 +1,4 @@
-// Swiggy Group Dine: HTTP + SSE server. No framework, Node built-ins only (plus qrcode, MCP SDK).
+// Swiggy Squads: HTTP + SSE server. No framework, Node built-ins only (plus qrcode, MCP SDK).
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -1191,6 +1191,6 @@ server.on('error', (e) => {
   process.exit(1);
 });
 server.on('listening', () => {
-  console.log(`Swiggy Group Dine on http://localhost:${port}  (mode: ${MODE}${process.env.SWIGGY_FAKE_SAMPLES ? ', recorded Swiggy data' : ''}${aiEnabled() ? ', AI parsing on' : ''})`);
+  console.log(`Swiggy Squads on http://localhost:${port}  (mode: ${MODE}${process.env.SWIGGY_FAKE_SAMPLES ? ', recorded Swiggy data' : ''}${aiEnabled() ? ', AI parsing on' : ''})`);
 });
 server.listen(port);

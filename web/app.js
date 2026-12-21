@@ -1,7 +1,7 @@
 import { preparePhoto } from './photo.js';
 import { lineKind } from '/src/shared/billparse.js';
 import { dishNameMatches } from '/src/shared/solver.js';
-// Group Dine UI (no framework). All user-supplied text goes through esc().
+// Swiggy Squads UI (no framework). All user-supplied text goes through esc().
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -269,7 +269,7 @@ function landing() {
         ${config.mode === 'live' ? `<label class="f">Where?</label><div class="seg wrap" id="locSeg" role="radiogroup" aria-label="Where">${(config.locations || []).map((l) => `<button data-loc="${esc(l.id)}" class="${l.id === config.defaultLocation ? 'on' : ''}" role="radio">Near ${esc(l.label)}</button>`).join('')}<button data-loc="here" role="radio">Near me</button></div><p class="tiny faint" id="whereHelp" style="margin-top:6px"></p>` : ''}
         <button class="btn primary block" id="go" style="margin-top:14px;height:50px" disabled>Start a group</button>
       </div>
-      <p class="tiny faint" style="margin-top:12px" title="${config.live?.fake ? `Real Swiggy Dineout restaurants near NIT Calicut, recorded on ${esc(config.live.recordedOn || '')}. Table times move to the days you pick.` : ''}">Prototype: student check and payments are simulated.</p>
+      <p class="tiny faint" style="margin-top:12px" title="${config.live?.fake ? `Real Swiggy Dineout restaurants near NIT Calicut, recorded on ${esc(config.live.recordedOn || '')}. Table times move to the days you pick.` : ''}">A prototype for Swiggy's Food for Thought challenge, not an official Swiggy app. Student check and payments are simulated.</p>
       <div id="history" style="max-width:460px"></div>
     </div>
   </section>`;
@@ -503,7 +503,7 @@ function bindReceipt() {
   const st = V.bill.settlement, me = st.perPerson.find((p) => p.id === V.me.id);
   const reward = V.rewards?.released ? V.rewards.perPerson?.find((p) => p.id === V.me.id)?.rewardPaise || 0 : 0;
   const saved = (me?.discountPaise || 0) + reward;
-  const text = `We just ate at ${V.booking?.venueName || 'a restaurant'} and split it on Group Dine. Everyone paid their own share through Swiggy${saved ? `, and I saved ${rs2(saved)}` : ''}.`;
+  const text = `We just ate at ${V.booking?.venueName || 'a restaurant'} and split it on Swiggy Squads. Everyone paid their own share through Swiggy${saved ? `, and I saved ${rs2(saved)}` : ''}.`;
   b.onclick = () => navigator.share ? navigator.share({ text }).catch(() => {}) : window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 }
 
@@ -520,7 +520,7 @@ function renderShare() {
   if (V.stage !== 'gather') { el.style.display = 'none'; return; }
   el.style.display = '';
   const link = `${location.origin}/join/${V.id}`;
-  const againLine = V.again?.names?.length ? `<p class="small" style="margin:0 0 10px">Last time: <b>${esc(andList(V.again.names))}</b>. <a href="https://wa.me/?text=${encodeURIComponent(`Same again? Join ${V.title} on Group Dine: ${link}`)}" target="_blank" rel="noopener">Send them the link</a></p>` : '';
+  const againLine = V.again?.names?.length ? `<p class="small" style="margin:0 0 10px">Last time: <b>${esc(andList(V.again.names))}</b>. <a href="https://wa.me/?text=${encodeURIComponent(`Same again? Join ${V.title} on Swiggy Squads: ${link}`)}" target="_blank" rel="noopener">Send them the link</a></p>` : '';
   if (el.dataset.link === link + againLine) return;
   el.dataset.link = link + againLine;
   el.innerHTML = `<h2>Invite your group</h2>${againLine}<div class="invite"><img class="qr" alt="QR code for the invite link" src="/api/qr?text=${encodeURIComponent(link)}"><div class="grow stack"><div class="link">${esc(link)}</div><div class="row"><button id="cp" class="btn sm">Copy link</button>${navigator.share ? '<button id="sh" class="btn sm">Share</button>' : ''}</div></div></div>
@@ -1159,7 +1159,7 @@ function renderSettle() {
   const g = V.bill.groupOffer;
   const name = (id) => V.people.find((x) => x.id === id)?.name || '';
   const waitingFor = V.people.filter((p) => V.payments[p.id]?.status === 'due');
-  const nudge = (p) => `https://wa.me/?text=${encodeURIComponent(`${p.name}, your share for ${V.title} is ${rs2(V.payments[p.id].amountPaise)}. Pay it in Group Dine so Swiggy can pay the restaurant: ${location.origin}/s/${V.id}`)}`;
+  const nudge = (p) => `https://wa.me/?text=${encodeURIComponent(`${p.name}, your share for ${V.title} is ${rs2(V.payments[p.id].amountPaise)}. Pay it in Swiggy Squads so Swiggy can pay the restaurant: ${location.origin}/s/${V.id}`)}`;
   const html = `
     ${V.settlement && !V.archived ? `<div class="confirm"><span class="tick" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><h2>Paid to ${esc(V.booking.venueName)}</h2><p class="mute small">${rs2(V.settlement.paidPaise)} through Swiggy Dineout Pay, in one payment. Ref ${esc(V.settlement.ref)} (demo).</p></div></div>` : ''}
     <div class="stack-card">
