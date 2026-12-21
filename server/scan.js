@@ -34,9 +34,13 @@ async function ocrOnce(buffer, psm) {
   return { text: psm === '3' ? billText(data) : data.text || '', confidence: data.confidence ?? null };
 }
 let ocrQueue = Promise.resolve(); // one photo at a time: the worker's page mode is shared
+let idle = null;
 async function ocr(buffer, psm) {
+  clearTimeout(idle);
   const job = ocrQueue.then(() => ocrOnce(buffer, psm));
   ocrQueue = job.catch(() => {});
+  // The reader holds ~230 MB; Render's free plan has 512. Let it go once no bill has come in for two minutes.
+  job.finally(() => { clearTimeout(idle); idle = setTimeout(() => { closeOcr().catch(() => {}); }, 120000); idle.unref?.(); }).catch(() => {});
   return job;
 }
 

@@ -1087,7 +1087,7 @@ function serveVendor(res, rel) {
   if (!file || !fs.existsSync(file)) return send(res, 404, 'Not found', 'text/plain');
   const type = file.endsWith('.wasm') ? 'application/wasm' : file.endsWith('.gz') ? 'application/octet-stream' : 'text/javascript; charset=utf-8';
   res.writeHead(200, { 'content-type': type, 'cache-control': 'public, max-age=2592000, immutable' });
-  fs.createReadStream(file).pipe(res);
+  fs.createReadStream(file).on('error', () => res.destroy()).pipe(res); // a read error ends this response, never the server
 }
 
 function serveStatic(req, res, u) {
@@ -1099,7 +1099,7 @@ function serveStatic(req, res, u) {
   const allowed = rel.startsWith('/src/') ? path.join(ROOT, 'src') : path.join(ROOT, 'web');
   if (!file.startsWith(allowed) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(res, 404, 'Not found', 'text/plain');
   res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
-  fs.createReadStream(file).pipe(res);
+  fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }
 
 // A public deployment needs a little protection: per-address limits on the costly or spammable
@@ -1171,6 +1171,10 @@ const server = http.createServer(async (req, res) => {
     send(res, code, { error: e.message, authUrl: e.authUrl });
   }
 });
+
+// One bad request must not take the whole site down (on Render that's a 502 until it restarts): log it and keep serving.
+process.on('unhandledRejection', (e) => console.error('Unhandled rejection (still running):', e?.stack || e));
+process.on('uncaughtException', (e) => { if (e?.code === 'EADDRINUSE') return; console.error('Uncaught exception (still running):', e?.stack || e); });
 
 let port = PORT;
 server.on('error', (e) => {
